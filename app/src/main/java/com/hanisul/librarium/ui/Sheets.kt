@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import com.hanisul.librarium.room.RoomFit
+import com.hanisul.librarium.room.RoomGeometry
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,7 +73,6 @@ import com.hanisul.librarium.fromWindow
 import com.hanisul.librarium.room.coverImages
 import com.hanisul.librarium.room.coverNames
 import java.io.File
-import java.util.Locale
 
 /** Actions that need the activity. */
 class Doors(val pick: () -> Unit, val askAccess: (thenPick: Boolean) -> Unit, val saveBackup: () -> Unit, val restoreBackup: () -> Unit, val link: (String) -> Unit)
@@ -100,20 +105,31 @@ fun SheetHost(model: AppModel, books: List<Book>, settings: Settings, doors: Doo
         }
     }
     BackHandler(enabled = current != null, onBack = close)
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val windowBottom = with(LocalConfiguration.current) {
+        val fit = RoomFit(screenWidthDp.toFloat(), screenHeightDp.toFloat())
+        (fit.y(RoomGeometry.window.bottom) - 34).coerceIn(0f, screenHeightDp * .25f).dp
+    }
     val closeText = stringResource(R.string.close)
+    // Beside the sheet, not around it: a pressable parent would swallow the sheet's own elements for screen readers.
     Box(
-        Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * show.value) }
+        Modifier.fillMaxSize()
             .clickable(remember { MutableInteractionSource() }, null, enabled = current != null && sheet !is Sheet.Busy, onClickLabel = closeText, onClick = close)
-            .systemBarsPadding().imePadding().padding(18.dp),
+            .semantics { contentDescription = closeText },
+    )
+    Box(
+        Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (if (sheet.fromWindow) .35f else .5f) * show.value) }
+            .systemBarsPadding().imePadding().padding(18.dp)
+            // Hangs just under the open window, unless the keyboard needs the room.
+            .padding(top = if (sheet.fromWindow && !typing) windowBottom else 0.dp),
         contentAlignment = if (sheet.fromWindow) Alignment.TopCenter else Alignment.Center,
     ) {
         PaperSheet(
             Modifier.widthIn(max = 460.dp).fillMaxWidth(if (sheet is Sheet.BookMenu) .82f else 1f)
                 .graphicsLayer {
-                    if (sheet.fromWindow) translationY = -(size.height + 80.dp.toPx()) * (1 - show.value)
+                    if (sheet.fromWindow) translationY = -(size.height + windowBottom.toPx() + 80.dp.toPx()) * (1 - show.value)
                     else { alpha = show.value; val s = .92f + .08f * show.value; scaleX = s; scaleY = s }
                 }
-                .padding(top = if (sheet.fromWindow) 24.dp else 0.dp)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .animateContentSize()
                 .semantics { paneTitle = "Librarium" },
@@ -227,7 +243,7 @@ fun FontSizeControl(scale: Float, onChange: (Float) -> Unit) {
     fun step(by: Float) = onChange((Math.round((scale + by) * 10) / 10f).coerceIn(FONT_RANGE))
     Row(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         BrassButton("−", enabled = scale > FONT_RANGE.start, description = stringResource(R.string.smaller)) { step(-.1f) }
-        Words(String.format(Locale.getDefault(), "%d٪".let { if (Locale.getDefault().language == "ar") it else "%d%%" }, Math.round(scale * 100)))
+        Words("${Math.round(scale * 100)}%")
         BrassButton("+", enabled = scale < FONT_RANGE.endInclusive, description = stringResource(R.string.larger)) { step(.1f) }
     }
 }

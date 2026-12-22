@@ -45,6 +45,12 @@ class BookArt(context: Context) {
 
     /** Finished book at [width] px. [full] writes the whole title however long; otherwise 3 lines at most. */
     fun render(title: String, cover: Int, width: Int, full: Boolean, brightness: Float = 1f): Bitmap {
+        if (width < 400) {
+            // The engraving is finer than a pixel at shelf size: work large, then reduce.
+            val large = render(title, cover, width * 4, full, brightness)
+            return Bitmap.createBitmap(width, (width * RoomGeometry.BOOK_H / RoomGeometry.BOOK_W).roundToInt(), Bitmap.Config.ARGB_8888)
+                .also { drawScaled(Canvas(it), large, it.width, it.height) }
+        }
         val height = (width * RoomGeometry.BOOK_H / RoomGeometry.BOOK_W).roundToInt()
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -73,11 +79,11 @@ class BookArt(context: Context) {
         val h = (width * RoomGeometry.BOOK_H / RoomGeometry.BOOK_W).roundToInt()
         val out = Bitmap.createBitmap(width + margin * 2, h + margin * 2, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(185, 0, 0, 0)
+            color = Color.argb(180, 0, 0, 0)
             maskFilter = BlurMaskFilter(margin * .5f, BlurMaskFilter.Blur.NORMAL)
         }
         val o = margin.toFloat()
-        Canvas(out).drawRect(o + width * .01f, o + width * .02f, o + width * .99f, o + h * .93f, paint)
+        Canvas(out).drawRect(o + width * .05f, o + width * .055f, o + width * 1.02f, o + h * .955f, paint)
         return out
     }
 
@@ -108,7 +114,13 @@ class BookArt(context: Context) {
         for (n in 2..most) {
             val lines = balance(words, n, probe)
             val s = sizeFor(lines)
-            if (s > size * 1.04f) { best = lines; size = s }
+            // Two lines are preferred to three unless the letters would become much smaller.
+            if (s > size * (if (n == 3) 1.55f else 1.04f)) { best = lines; size = s }
+        }
+        // At nearly the same size, fill the upper lines first, as one would write it.
+        if (best.size > 1) {
+            val natural = wrap(words, paint(size * .93f), area.width())
+            if (natural.size == best.size && natural.dropLast(1).none(::endsOpen)) { best = natural; size = minOf(size, sizeFor(natural)) }
         }
         if (!full && size < floor) {
             // Longest word may still force smaller letters: words are never split.
@@ -141,7 +153,7 @@ class BookArt(context: Context) {
         val cut = Array(n + 1) { IntArray(words.size + 1) }
         cost[0][0] = 0f
         for (k in 1..n) for (end in k..words.size) for (from in k - 1 until end) {
-            val c = maxOf(cost[k - 1][from], width(from, end))
+            val c = maxOf(cost[k - 1][from], width(from, end) * if (k < n && endsOpen(words[end - 1])) 1.2f else 1f)
             if (c < cost[k][end]) { cost[k][end] = c; cut[k][end] = from }
         }
         val lines = ArrayDeque<String>()
@@ -150,6 +162,18 @@ class BookArt(context: Context) {
             val from = cut[k][end]
             lines.addFirst(words.subList(from, end).joinToString(" "))
             end = from
+        }
+        return lines
+    }
+
+    /** A line should not end on a word that belongs to the next one: «ابن خلدون» stays together. */
+    private fun endsOpen(line: String) = line.substringAfterLast(' ') in setOf("ابن", "إبن", "أبو", "أبي", "أبا", "عبد", "The", "of", "a")
+
+    private fun wrap(words: List<String>, p: TextPaint, width: Float): List<String> {
+        val lines = mutableListOf(words.first())
+        for (word in words.drop(1)) {
+            val longer = "${lines.last()} $word"
+            if (p.measureText(longer) <= width) lines[lines.lastIndex] = longer else lines += word
         }
         return lines
     }
@@ -195,11 +219,11 @@ class BookArt(context: Context) {
         draw(canvas, t, p, 0f, 0f)
         val inside = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
         canvas.saveLayer(null, inside)
-        canvas.drawColor(if (tan) Color.argb(215, 16, 5, 0) else Color.argb(238, 22, 9, 2))
+        canvas.drawColor(if (tan) Color.argb(215, 16, 5, 0) else Color.argb(246, 18, 7, 1))
         p.color = Color.BLACK
         p.xfermode = out
-        p.maskFilter = BlurMaskFilter(maxOf(s * .034f, .4f), BlurMaskFilter.Blur.NORMAL)
-        draw(canvas, t, p, s * .040f, s * .046f)
+        p.maskFilter = BlurMaskFilter(maxOf(s * .026f, .4f), BlurMaskFilter.Blur.NORMAL)
+        draw(canvas, t, p, s * .046f, s * .053f)
         canvas.restore()
         canvas.restore()
     }

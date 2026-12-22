@@ -1,5 +1,6 @@
 package com.hanisul.librarium.room
 
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 
@@ -91,11 +92,21 @@ object RoomGeometry {
     )
 
     // Pocket watch: case with crown, and the dial inside it.
-    val watchCase = RectF(1000f, 2204f, 1081f, 2265f)
-    val watchDial = RectF(1007f, 2208f, 1075.5f, 2251f)
+    val watchCase = RectF(1000.5f, 2206.5f, 1080f, 2257f)
+    val watchDial = RectF(1008f, 2209.5f, 1074.5f, 2249f)
+    val watchBox = RectF(998f, 2185f, 1092f, 2259f)
     fun watchPath() = Path().apply {
         addOval(watchCase, Path.Direction.CW)
-        op(polygon(floatArrayOf(1056f, 2212f, 1058f, 2184f, 1090f, 2186f, 1090f, 2208f, 1072f, 2222f)), Path.Op.UNION)
+        op(polygon(floatArrayOf(1061f, 2200f, 1067f, 2199f, 1074f, 2201f, 1077f, 2207f, 1075f, 2217f, 1058f, 2211f)), Path.Op.UNION)
+        val bow = Path().apply {
+            moveTo(1064f, 2201f)
+            cubicTo(1056f, 2197f, 1057f, 2192f, 1064f, 2190.5f)
+            cubicTo(1076f, 2187f, 1088f, 2191f, 1087.7f, 2200f)
+            cubicTo(1087.5f, 2208f, 1078.5f, 2210f, 1075f, 2202f)
+        }
+        val ring = Path()
+        Paint().apply { style = Paint.Style.STROKE; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND }.getFillPath(bow, ring)
+        op(ring, Path.Op.UNION)
     }
 
     // The title's place on a cover, as fractions of the cover image.
@@ -130,7 +141,7 @@ class RoomFit(val width: Float, val height: Float) {
         scale = minOf(fill, width / g.mustShow.width(), height / g.mustShow.height()).coerceAtLeast(whole)
         fun place(screen: Float, size: Float, from: Float, to: Float): Float {
             val centred = (screen - size * scale) / 2
-            return if (centred >= 0) centred else centred.coerceIn(minOf(screen - to * scale, -from * scale), -from * scale)
+            return if (centred >= 0) centred else centred.coerceIn(-from * scale, maxOf(screen - to * scale, -from * scale))
         }
         dx = place(width, g.WIDTH, g.mustShow.left, g.mustShow.right)
         dy = place(height, g.HEIGHT, g.mustShow.top, g.mustShow.bottom)

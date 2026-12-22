@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -87,7 +86,15 @@ fun Modifier.parchment(seed: Int = 1, burn: Dp = 13.dp): Modifier {
             color = Color(0xB0000000)
             asFrameworkPaint().maskFilter = android.graphics.BlurMaskFilter(b, android.graphics.BlurMaskFilter.Blur.NORMAL)
         }
-        val scorch = listOf(2.6f to .10f, 1.9f to .16f, 1.3f to .24f, .8f to .38f, .4f to .62f, .14f to .9f)
+        // Wide faint browning, then a dark charred rim.
+        val scorch = listOf(Triple(2.4f, .34f, 1.1f), Triple(1.1f, .55f, .5f), Triple(.35f, .95f, .12f)).map { (width, alpha, soft) ->
+            Paint().apply {
+                color = Color(0xFF2A1206).copy(alpha = alpha)
+                style = androidx.compose.ui.graphics.PaintingStyle.Stroke
+                strokeWidth = b * width
+                asFrameworkPaint().maskFilter = android.graphics.BlurMaskFilter(b * soft, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+        }
         onDrawBehind {
             drawIntoCanvas {
                 it.save()
@@ -99,7 +106,7 @@ fun Modifier.parchment(seed: Int = 1, burn: Dp = 13.dp): Modifier {
                 drawRect(Paper)
                 drawRect(grainBrush, alpha = .55f, blendMode = BlendMode.Overlay)
                 drawRect(shade)
-                for ((w, a) in scorch) drawPath(edge, Color(0xFF2A1206).copy(alpha = a), style = Stroke(b * w * 1.5f))
+                drawIntoCanvas { c -> scorch.forEach { c.nativeCanvas.drawPath(edge.asAndroidPath(), it.asFrameworkPaint()) } }
             }
         }
     }

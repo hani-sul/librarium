@@ -1,0 +1,152 @@
+package com.hanisul.librarium
+
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import com.hanisul.librarium.data.Book
+import com.hanisul.librarium.data.Format
+import com.hanisul.librarium.data.Sort
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Walks through the room on a OnePlus 12 sized screen. Pictures go to build/room. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "ar-ldrtl-w411dp-h905dp-560dpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class RoomTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val app get() = rule.activity.application as App
+
+    private val titles = listOf(
+        "البخلاء" to 2, "كليلة ودمنة" to 1, "ألف ليلة وليلة" to 0, "رسالة الغفران" to 4, "مقدمة ابن خلدون" to 5, "طوق الحمامة" to 3,
+        "الأغاني" to 3, "رحلة ابن بطوطة" to 0, "حي بن يقظان" to 1, "المعلقات السبع" to 4, "مقامات الحريري" to 2, "ديوان المتنبي" to 0,
+    )
+
+    private fun shelve(n: Int) {
+        runBlocking {
+            for (i in 0 until n) {
+                val (t, c) = titles.getOrNull(i) ?: ("كتاب رقم ${i + 1}" to (i * 5 + i / 3) % 6)
+                app.db.dao.insert(Book("b$i", t, Format.PDF, c, i.toLong(), originalName = "$i.pdf", originalPath = "/storage/emulated/0/Download/$i.pdf", moved = true, sha256 = "", size = 0))
+            }
+        }
+        settle()
+    }
+
+    private fun settle() {
+        repeat(6) {
+            rule.waitForIdle()
+            Thread.sleep(60)
+        }
+    }
+
+    private fun page(n: Int) = rule.activity.getString(R.string.a11y_shelves, n, 3)
+
+    private fun shot(name: String) {
+        settle()
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { PixelCopy.request(rule.activity.window, bitmap, {}, Handler(Looper.getMainLooper())) }
+        File("build/room").apply { mkdirs() }.resolve("$name.png").outputStream().use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    private fun model() = rule.activity.let { a -> androidx.lifecycle.ViewModelProvider(a)[AppModel::class.java] }
+
+    private fun book(name: String) = rule.onNodeWithContentDescription("كتاب: $name")
+
+    @org.junit.Before fun reset() {
+        rule.runOnUiThread { model().update { com.hanisul.librarium.data.Settings(hinted = true) } }
+        settle()
+    }
+
+    @Test fun emptyAndOne() {
+        shot("empty")
+        shelve(1)
+        shot("one")
+    }
+
+    @Test fun twelve() {
+        shelve(12)
+        shot("twelve")
+        book("رسالة الغفران").performClick()
+        shot("zoom")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        book("رسالة الغفران").performTouchInput { longClick() }
+        shot("menu")
+        rule.onNodeWithText("حذف").performClick()
+        shot("delete")
+        rule.onNodeWithText("إلغاء").performClick()
+        rule.onNodeWithText("تغيير الاسم").performClick()
+        settle()
+        rule.onNodeWithContentDescription("اسم الكتاب").performTextReplacement("الجامع المسند الصحيح المختصر من أمور رسول الله صلى الله عليه وسلم وسننه وأيامه")
+        rule.onNodeWithText("حفظ").performClick()
+        shot("long")
+        book("الجامع المسند الصحيح المختصر من أمور رسول الله صلى الله عليه وسلم وسننه وأيامه").performClick()
+        shot("longzoom")
+    }
+
+    @Test fun objects() {
+        shelve(4)
+        rule.onNodeWithContentDescription("النافذة: إضافة كتاب، بحث، ترتيب").performClick()
+        shot("window")
+        rule.onNodeWithText("الترتيب").performClick()
+        shot("sort")
+        rule.runOnUiThread { model().sheet = null }
+        settle()
+        rule.onNodeWithContentDescription("التمثال: الإعدادات").performClick()
+        shot("settings")
+        rule.runOnUiThread { model().sheet = Sheet.Permission(true) }
+        shot("permission")
+        rule.runOnUiThread { model().sheet = null }
+        settle()
+        rule.onNodeWithContentDescription("ساعة الجيب: وقت القراءة اليوم").performClick()
+        shot("watch")
+        rule.runOnUiThread { model().sheet = null }
+        settle()
+        rule.onNodeWithContentDescription("المصباح: الوضع الليلي").performClick()
+        shot("night")
+    }
+
+    @Test fun thirtyBooks() {
+        shelve(30)
+        rule.onNodeWithContentDescription(page(1)).performTouchInput {
+            down(centerLeft); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(width * .08f, 0f), 16) }
+        }
+        shot("sliding")
+        rule.onNodeWithContentDescription(page(1)).performTouchInput { up() }
+        settle()
+        rule.onNodeWithContentDescription(page(2)).assertExists()
+        shot("page2")
+        rule.onNodeWithContentDescription("النافذة: إضافة كتاب، بحث، ترتيب").performClick()
+        settle()
+        rule.onNodeWithText("البحث").performClick()
+        settle()
+        rule.onNodeWithContentDescription("اسم الكتاب").performTextInput("كتاب رقم 28")
+        shot("search")
+        rule.runOnUiThread { model().sheet = null; model().highlighted = "b27" }
+        settle()
+        rule.onNodeWithContentDescription(page(3)).assertExists()
+        shot("found")
+        rule.runOnUiThread { model().update { it.copy(sort = Sort.NAME) } }
+        settle()
+        book("كتاب رقم 28").performClick()
+        settle()
+    }
+}

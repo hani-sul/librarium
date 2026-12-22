@@ -1,6 +1,5 @@
 package com.hanisul.librarium.room
 
-import android.graphics.Camera
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.os.Build
@@ -104,8 +103,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.NumberFormat
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -295,7 +294,6 @@ private fun Room(model: AppModel, books: List<Book>, settings: Settings, fit: Ro
 
     // --- Drawing ---
     val glassPath = remember { g.glassPath().asComposePath() }
-    val camera = remember { Camera() }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Brush.verticalGradient(listOf(Color(0xFF2B160C), Color(0xFF3A1E10), Color(0xFF241209), WoodDark)))
     }
@@ -337,11 +335,11 @@ private fun Room(model: AppModel, books: List<Book>, settings: Settings, fit: Ro
                     translate(sin(s * 38f) * 3.2f * s, 0f) { rotate(sin(s * 38f) * .5f * s, Offset(782f, 2215f)) { drawPiece(shown.notebook) } }
                 }
                 if (gear.value != 0f) rotate(gear.value, Offset(g.GEAR_X, g.GEAR_Y)) { drawPiece(shown.gear) }
-                drawWindow(shown, glassPath, camera, windowOpen.value)
+                drawWindow(shown, glassPath, windowOpen.value)
                 drawNight(night)
                 drawGlow(Offset(187f, 310f), 260f, hintWindow.value * .75f)
                 drawGlow(Offset(972f, 320f), 230f, hintStatue.value * .6f)
-                drawGlow(Offset(187f, 320f), 420f, windowOpen.value * .55f)
+                drawGlow(Offset(187f, 320f), 420f, windowOpen.value * .30f)
             }
         }
     }
@@ -455,8 +453,8 @@ private fun DrawScope.drawShelved(pictures: RoomPictures, image: ImageBitmap, sl
     }) {
         val alpha = ((1f - drop) * 4f).coerceIn(0f, 1f)
         if (lit > 0f) drawCircle(
-            Brush.radialGradient(listOf(Color(0xFFFFC56B).copy(alpha = .75f * lit), Color.Transparent), Offset(image.width / 2f, image.height * .46f), image.height * .85f),
-            image.height * .85f, Offset(image.width / 2f, image.height * .46f), blendMode = BlendMode.Plus,
+            Brush.radialGradient(listOf(.8f, .62f, .3f, .1f, .025f, 0f).map { Color(0xFFFFB84F).copy(alpha = it * lit) }, Offset(image.width / 2f, image.height * .46f), image.height * .95f),
+            image.height * .95f, Offset(image.width / 2f, image.height * .46f), blendMode = BlendMode.Plus,
         )
         else drawImage(pictures.shadow, Offset(-pictures.shadowMargin.toFloat(), -pictures.shadowMargin.toFloat()), alpha = alpha)
         drawImage(image, alpha = alpha, filterQuality = FilterQuality.Medium)
@@ -472,23 +470,26 @@ private fun DrawScope.drawGlow(at: Offset, radius: Float, strength: Float) {
 }
 
 /** Two glass leaves swinging outward, with warm light behind them. */
-private fun DrawScope.drawWindow(pictures: RoomPictures, glass: Path, camera: Camera, open: Float) {
+private fun DrawScope.drawWindow(pictures: RoomPictures, glass: Path, open: Float) {
     if (open <= 0f) return
     val r = RoomGeometry.glass
     clipPath(glass) {
         drawRect(
-            Brush.radialGradient(listOf(Color(0xFFFFF6DC), Color(0xFFFFDC93), Color(0xFFD98B3A)), Offset(r.centerX(), r.top + r.height() * .55f), r.height() * .62f),
+            Brush.radialGradient(listOf(Color(0xFFFFE6B4), Color(0xFFF3B45E), Color(0xFFB5642A)), Offset(r.centerX(), r.top + r.height() * .55f), r.height() * .62f),
             Offset(r.left, r.top), Size(r.width(), r.height()),
         )
         for ((leaf, hinge, sign) in listOf(Triple(pictures.leafLeft, r.left, 1f), Triple(pictures.leafRight, r.right, -1f))) {
-            val m = Matrix()
-            camera.save()
-            camera.setLocation(0f, 0f, -14f)
-            camera.rotateY(sign * 78f * open)
-            camera.getMatrix(m)
-            camera.restore()
-            m.preTranslate(leaf.at.left - hinge, leaf.at.top - r.centerY())
-            m.postTranslate(hinge, r.centerY())
+            // The free edge swings away from the viewer: nearer the hinge, and shorter with distance.
+            val angle = 1.36f * open
+            val w = leaf.at.width()
+            val far = 1 / (1 + .35f * sin(angle))
+            val edge = hinge + sign * w * cos(angle) * far
+            fun y(v: Float) = r.centerY() + (v - r.centerY()) * far
+            val h = floatArrayOf(hinge, leaf.at.top, hinge, leaf.at.bottom, edge, y(leaf.at.top), edge, y(leaf.at.bottom))
+            val hingeX = if (sign > 0) 0f else leaf.image.width.toFloat()
+            val freeX = leaf.image.width - hingeX
+            val ih = leaf.image.height.toFloat()
+            val m = Matrix().apply { setPolyToPoly(floatArrayOf(hingeX, 0f, hingeX, ih, freeX, 0f, freeX, ih), 0, h, 0, 4) }
             drawIntoCanvas {
                 it.nativeCanvas.drawBitmap(leaf.image.asAndroidBitmap(), m, leafPaint)
             }
@@ -506,7 +507,7 @@ private fun DrawScope.drawNight(n: Float) {
     fun dark(a: Float) = Color(0xFF070302).copy(alpha = a * n)
     val whole = Offset(-400f, -400f)
     val size = Size(g.WIDTH + 800f, g.HEIGHT + 800f)
-    drawRect(Brush.radialGradient(0f to dark(.12f), .10f to dark(.16f), .3f to dark(.6f), 1f to dark(.8f), center = window, radius = 1150f), whole, size)
+    drawRect(Brush.radialGradient(0f to dark(.12f), .10f to dark(.16f), .3f to dark(.5f), 1f to dark(.72f), center = window, radius = 1150f), whole, size)
     // The bulb and shade no longer shine.
     val shade = Offset(g.BULB_X, g.BULB_Y - 10f)
     drawRect(Brush.radialGradient(0f to dark(.72f), .45f to dark(.5f), 1f to dark(0f), center = shade, radius = 230f), Offset(shade.x - 230f, shade.y - 230f), Size(460f, 460f))
@@ -589,7 +590,7 @@ private fun WatchOverlay(model: AppModel, pictures: RoomPictures, fit: RoomFit, 
     val g = RoomGeometry
     val seconds by model.secondsToday.collectAsStateWithLifecycle()
     val minutes = (seconds / 60).toInt()
-    val number = NumberFormat.getIntegerInstance().format(minutes)
+    val number = minutes.toString()
     val label = pluralStringResource(R.plurals.minutes, minutes)
     val measurer = rememberTextMeasurer()
     val enabled = model.sheet is Sheet.Watch
@@ -618,7 +619,7 @@ private fun WatchOverlay(model: AppModel, pictures: RoomPictures, fit: RoomFit, 
             for (i in 0 until 60) {
                 val t = i / 60.0 * 2 * Math.PI
                 val inner = if (i % 5 == 0) .86f else .91f
-                fun p(k: Float) = Offset(dial.center.x + dial.width / 2 * k * kotlin.math.cos(t).toFloat(), dial.center.y + dial.height / 2 * k * sin(t).toFloat())
+                fun p(k: Float) = Offset(dial.center.x + dial.width / 2 * k * cos(t).toFloat(), dial.center.y + dial.height / 2 * k * sin(t).toFloat())
                 drawLine(Color(0xFF3A2212), p(inner), p(.95f), (if (i % 5 == 0) 1.6 else .7).dp.toPx(), alpha = a)
             }
             val ink = Color(0xFF3A2212).copy(alpha = a)

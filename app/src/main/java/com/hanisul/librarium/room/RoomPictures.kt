@@ -54,7 +54,7 @@ class RoomPictures(context: Context, art: BookArt, val bookWidth: Int) {
             cut(Path().apply { addOval(it, Path.Direction.CW) }, it)
         }
         notebook = cut(g.notebookPath(), RectF(g.notebook))
-        watch = cut(g.watchPath(), RectF(998f, 2182f, 1092f, 2267f))
+        watch = cut(g.watchPath(), g.watchBox)
         room = source.asImageBitmap()
         room.prepareToDraw()
     }
