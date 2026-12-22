@@ -67,7 +67,13 @@ class PageFrame(context: Context, private val turnChapter: (Int) -> Unit) : Fram
                 else if (dx > slop && dx > dy) return begin(e)
                 else if (dy > slop * 3) watching = false
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> watching = false
+            MotionEvent.ACTION_UP -> {
+                // On a busy phone a flick can arrive as a touch and a release with nothing between; it is still not a tap.
+                val flick = watching && abs(e.x - downX) > slop * 2 && abs(e.x - downX) > abs(e.y - downY)
+                watching = false
+                if (flick && begin(e)) { velocity?.addMovement(e); release(e); return true }
+            }
+            MotionEvent.ACTION_CANCEL -> watching = false
         }
         return false
     }
@@ -83,7 +89,8 @@ class PageFrame(context: Context, private val turnChapter: (Int) -> Unit) : Fram
         web = page
         from = page.scrollX
         rest = if (moving) target else (from / page.width.toFloat()).roundToInt() * page.width
-        downX = e.x
+        // Counted from where the finger landed: a quick flick may report itself in one or two steps.
+        downX += if (e.x > downX) slop else -slop
         dragging = true
         return true
     }
@@ -100,20 +107,25 @@ class PageFrame(context: Context, private val turnChapter: (Int) -> Unit) : Fram
                 val x = (from - pulled).roundToInt().coerceIn(rest - page.width, rest + page.width)
                 if (canGo(page, way) || (x - rest) * way <= 0) page.scrollTo(x, page.scrollY)
             }
-            MotionEvent.ACTION_UP -> {
-                dragging = false
-                velocity?.computeCurrentVelocity(1000)
-                val speed = (velocity?.xVelocity ?: 0f) / density
-                val turn = if (abs(speed) > 250) speed * pulled > 0 else abs(pulled) > page.width * .4f
-                when {
-                    !turn -> settle(page, rest)
-                    canGo(page, way) -> settle(page, rest + way * page.width)
-                    else -> { settle(page, rest); turnChapter(way) }
-                }
-            }
+            MotionEvent.ACTION_UP -> release(e)
             MotionEvent.ACTION_CANCEL -> { dragging = false; settle(page, rest) }
         }
         return true
+    }
+
+    private fun release(e: MotionEvent) {
+        val page = web ?: return
+        dragging = false
+        val pulled = e.x - downX
+        val way = if (pulled > 0) -1 else 1
+        velocity?.computeCurrentVelocity(1000)
+        val speed = (velocity?.xVelocity ?: 0f) / density
+        val turn = if (abs(speed) > 250) speed * pulled > 0 else abs(pulled) > page.width * .4f
+        when {
+            !turn -> settle(page, rest)
+            canGo(page, way) -> settle(page, rest + way * page.width)
+            else -> { settle(page, rest); turnChapter(way) }
+        }
     }
 
     /** Whether the chapter has another page beyond the resting one. */
