@@ -16,6 +16,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import androidx.fragment.app.FragmentManager
 import com.hanisul.librarium.MainActivity
 import com.hanisul.librarium.data.Book
 import com.hanisul.librarium.data.Settings
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
@@ -48,6 +50,7 @@ import org.readium.r2.shared.publication.epub.EpubLayout
 import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.publication.services.locateProgression
 import org.readium.r2.shared.util.AbsoluteUrl
+import kotlin.math.roundToInt
 
 class EpubBook(val publication: Publication) : AutoCloseable {
     override fun close() = publication.close()
@@ -61,6 +64,36 @@ private fun preferences(settings: Settings, rtl: Boolean) = EpubPreferences(
     readingProgression = if (rtl) ReadingProgression.RTL else ReadingProgression.LTR,
     scroll = false,
 )
+
+/**
+ * A new letter size moves the text to other pages. The first word in view is remembered before and its page is shown after.
+ * Several quick changes in a row keep the word of the first one, so the place does not creep.
+ */
+private const val HOLD_WORD = """(function () {
+  var s = document.scrollingElement, h = window.__held;
+  if (h && (h.pending || Math.abs(h.at - s.scrollLeft) < 3)) { h.pending = true; return; }
+  window.__held = null;
+  var w = window.innerWidth;
+  for (var y = 4; y < window.innerHeight; y += 8) for (var k = 1; k < 8; k++) {
+    var r = document.caretRangeFromPoint(w * k / 8, y);
+    if (!r || r.startContainer.nodeType !== 3) continue;
+    var n = r.startContainer, o = Math.max(0, Math.min(r.startOffset, n.length - 1));
+    r.setStart(n, o); r.setEnd(n, Math.min(o + 1, n.length));
+    var b = r.getBoundingClientRect();
+    if (b.width > 0 && b.left >= 0 && b.right <= w && b.bottom > 0) { window.__held = { range: r, pending: true }; return; }
+  }
+})()"""
+private fun backToWord(percent: Int) = """(function () {
+  var s = document.scrollingElement, h = window.__held;
+  if (!h) return true;
+  var now = parseFloat(document.documentElement.style.getPropertyValue('--USER__fontSize')) || 100;
+  if (Math.abs(now - $percent) > 1) return false;
+  var b = h.range.getBoundingClientRect();
+  var w = Android.getViewportWidth() / window.devicePixelRatio;
+  s.scrollLeft = Math.floor((window.scrollX + b.left + b.width / 2) / w) * w;
+  h.at = s.scrollLeft; h.pending = false;
+  return true;
+})()"""
 
 const val READER_TAG = "epub"
 
@@ -150,7 +183,20 @@ private fun EpubPages(
             if (!fragments.isDestroyed) fragments.beginTransaction().remove(fragment).commitNowAllowingStateLoss()
         }
     }
-    LaunchedEffect(navigator, settings.night, settings.fontScale) { navigator?.submitPreferences(preferences(settings, rtl)) }
+    var laidOutAt by remember { mutableFloatStateOf(settings.fontScale) }
+    LaunchedEffect(navigator, settings.night, settings.fontScale) {
+        val nav = navigator ?: return@LaunchedEffect
+        val resized = laidOutAt != settings.fontScale
+        if (resized) nav.evaluateJavascript(HOLD_WORD)
+        laidOutAt = settings.fontScale
+        nav.submitPreferences(preferences(settings, rtl))
+        if (!resized) return@LaunchedEffect
+        // The page applies the new size in its own time, and may still nudge itself once after.
+        val back = backToWord((settings.fontScale * 100).roundToInt())
+        for (i in 0 until 60) { if (nav.evaluateJavascript(back) == "true") break; delay(50) }
+        delay(200)
+        nav.evaluateJavascript(back)
+    }
     LaunchedEffect(navigator) {
         val nav = navigator ?: return@LaunchedEffect
         place.jump = { p -> scope.launch { book.publication.locateProgression(p.toDouble())?.let { nav.go(it, animated = false) } } }

@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,6 +92,7 @@ class Place {
     var jump: (Float) -> Unit = {}
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
     val files = model.app.files
@@ -126,9 +130,10 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
     Box(Modifier.fillMaxSize().background(page)) {
         content?.let { (book, opened) ->
             val rtl = readsRtl(book, opened)
-            // The camera cut-out strip stays blank so the text never jumps when the bars come and go.
+            // The strip with the camera and the clock stays blank, so text is never under them nor jumps when the bars come and go.
+            val clear = if (opened is EpubBook) WindowInsets.displayCutout.union(WindowInsets.statusBarsIgnoringVisibility) else WindowInsets.displayCutout
             Box(
-                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)
+                Modifier.fillMaxSize().windowInsetsPadding(clear)
                     .semantics { onClick(toggleText) { bar = !bar; true } },
             ) {
                 when (opened) {
