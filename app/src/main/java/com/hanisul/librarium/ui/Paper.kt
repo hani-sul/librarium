@@ -32,16 +32,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -55,11 +55,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.createBitmap
 import com.hanisul.librarium.R
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -82,35 +86,48 @@ fun Modifier.parchment(seed: Int = 1, burn: Dp = 13.dp): Modifier {
             listOf(Color(0x00A06A30), Color(0x00A06A30), Color(0x66824A1C)),
             Offset(size.width * .48f, size.height * .45f), hypot(size.width, size.height) * .56f,
         )
-        val shadow = Paint().apply {
-            color = Color(0xB0000000)
-            asFrameworkPaint().maskFilter = android.graphics.BlurMaskFilter(b, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        }
         // Wide faint browning, then a dark charred rim.
         val scorch = listOf(Triple(2.4f, .34f, 1.1f), Triple(1.1f, .55f, .5f), Triple(.35f, .95f, .12f)).map { (width, alpha, soft) ->
-            Paint().apply {
-                color = Color(0xFF2A1206).copy(alpha = alpha)
-                style = androidx.compose.ui.graphics.PaintingStyle.Stroke
+            softPaint(Color(0xFF2A1206).copy(alpha = alpha), b * soft * SOFT).apply {
+                style = android.graphics.Paint.Style.STROKE
                 strokeWidth = b * width
-                asFrameworkPaint().maskFilter = android.graphics.BlurMaskFilter(b * soft, android.graphics.BlurMaskFilter.Blur.NORMAL)
             }
         }
+        val outline = edge.asAndroidPath()
+        // Blurred outlines are painted off screen: the graphics chip of older Androids smears them across the sheet.
+        val margin = b * 2
+        val shadow = offScreen(size, margin) { it.translate(0f, b * .5f); it.drawPath(outline, softPaint(Color(0xB0000000), b * SOFT)) }
+        val rim = offScreen(size, margin) { c -> scorch.forEach { c.drawPath(outline, it) } }
         onDrawBehind {
-            drawIntoCanvas {
-                it.save()
-                it.translate(0f, b * .5f)
-                it.nativeCanvas.drawPath(edge.asAndroidPath(), shadow.asFrameworkPaint())
-                it.restore()
-            }
+            blurred(shadow, margin)
             clipPath(edge) {
                 drawRect(Paper)
                 drawRect(grainBrush, alpha = .55f, blendMode = BlendMode.Overlay)
                 drawRect(shade)
-                drawIntoCanvas { c -> scorch.forEach { c.nativeCanvas.drawPath(edge.asAndroidPath(), it.asFrameworkPaint()) } }
+                blurred(rim, margin)
             }
         }
     }
 }
+
+/** Blurs hold no fine detail, so half the pixels are enough. */
+private const val SOFT = .5f
+
+private fun softPaint(color: Color, blur: Float) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    this.color = color.toArgb()
+    maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+}
+
+private fun offScreen(size: Size, margin: Float, draw: (android.graphics.Canvas) -> Unit): ImageBitmap {
+    val bitmap = createBitmap(((size.width + margin * 2) * SOFT).roundToInt().coerceAtLeast(1), ((size.height + margin * 2) * SOFT).roundToInt().coerceAtLeast(1))
+    android.graphics.Canvas(bitmap).apply { scale(SOFT, SOFT); translate(margin, margin); draw(this) }
+    return bitmap.asImageBitmap()
+}
+
+private fun DrawScope.blurred(image: ImageBitmap, margin: Float) = drawImage(
+    image, dstOffset = IntOffset(-margin.roundToInt(), -margin.roundToInt()),
+    dstSize = IntSize((image.width / SOFT).roundToInt(), (image.height / SOFT).roundToInt()),
+)
 
 private fun tornEdge(size: Size, inset: Float, seed: Int, step: Float) = Path().apply {
     val r = Random(seed)

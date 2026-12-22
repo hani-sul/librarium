@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -101,6 +103,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -112,20 +115,20 @@ private const val SHELF_LIGHT = .86f
 private const val DIM = .63f
 
 @Composable
-fun RoomScreen(model: AppModel, books: List<Book>, settings: Settings, covered: Boolean) {
+fun RoomScreen(model: AppModel, books: List<Book>, loaded: Boolean, settings: Settings, covered: Boolean) {
     // The room is a picture: its left is always left, whatever the language.
     val textDirection = LocalLayoutDirection.current
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val fit = remember(constraints.maxWidth, constraints.maxHeight) { RoomFit(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()) }
-            Room(model, books, settings, fit, covered, textDirection)
+            Room(model, books, loaded, settings, fit, covered, textDirection)
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Room(model: AppModel, books: List<Book>, settings: Settings, fit: RoomFit, covered: Boolean, textDirection: LayoutDirection) {
+private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: Settings, fit: RoomFit, covered: Boolean, textDirection: LayoutDirection) {
     val g = RoomGeometry
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -158,11 +161,16 @@ private fun Room(model: AppModel, books: List<Book>, settings: Settings, fit: Ro
     LaunchedEffect(books, page, bookWidth) {
         val near = books.withIndex().filter { abs(it.index / PER_PAGE - page) <= 1 }.sortedBy { abs(it.index / PER_PAGE - page) }.map { it.value }
         val keep = near.map(::texture).toSet()
-        for (book in near) if (texture(book) !in textures) {
-            textures[texture(book)] = withContext(Dispatchers.Default) { art.render(book.title, book.cover, bookWidth, false, SHELF_LIGHT).asImageBitmap() }
+        coroutineScope {
+            for (book in near) if (texture(book) !in textures) launch {
+                textures[texture(book)] = withContext(Dispatchers.Default) { art.render(book.title, book.cover, bookWidth, false, SHELF_LIGHT).asImageBitmap() }
+            }
         }
         textures.keys.filter { it !in keep }.forEach { textures.remove(it) }
     }
+    // The room is first shown with its books already on the shelves.
+    var revealed by remember { mutableStateOf(false) }
+    if (!revealed && loaded && pictures != null && books.drop(page * PER_PAGE).take(PER_PAGE).all { texture(it) in textures }) SideEffect { revealed = true }
 
     // Newly added books drop into place, one after another.
     val drops = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
@@ -171,6 +179,8 @@ private fun Room(model: AppModel, books: List<Book>, settings: Settings, fit: Ro
         if (waiting.isEmpty() || model.sheet != null || !books.map { it.id }.containsAll(waiting)) return@LaunchedEffect
         val first = books.indexOfFirst { it.id in waiting } / PER_PAGE
         if (first != page) { turnTo(first); delay(450) }
+        val seen = books.drop(first * PER_PAGE).take(PER_PAGE).map(::texture)
+        snapshotFlow { textures.keys.containsAll(seen) }.first { it }
         coroutineScope {
             books.filter { it.id in waiting }.forEachIndexed { i, book ->
                 val fall = Animatable(1f)
@@ -252,8 +262,8 @@ private fun Room(model: AppModel, books: List<Book>, settings: Settings, fit: Ro
     val watchOpen by animateFloatAsState(if (sheet is Sheet.Watch) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "watch")
     val hintWindow = remember { Animatable(0f) }
     val hintStatue = remember { Animatable(0f) }
-    LaunchedEffect(model.ready, settings.hinted, pictures != null) {
-        if (!model.ready || settings.hinted || pictures == null) return@LaunchedEffect
+    LaunchedEffect(model.ready, settings.hinted, revealed) {
+        if (!model.ready || settings.hinted || !revealed) return@LaunchedEffect
         delay(900)
         for (hint in listOf(hintWindow, hintStatue)) {
             hint.animateTo(1f, tween(600))
@@ -297,7 +307,7 @@ private fun Room(model: AppModel, books: List<Book>, settings: Settings, fit: Ro
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Brush.verticalGradient(listOf(Color(0xFF2B160C), Color(0xFF3A1E10), Color(0xFF241209), WoodDark)))
     }
-    val shown = pictures ?: return
+    val shown = pictures?.takeIf { revealed } ?: return
     Canvas(
         Modifier.fillMaxSize().graphicsLayer {
             val z = zoom.value

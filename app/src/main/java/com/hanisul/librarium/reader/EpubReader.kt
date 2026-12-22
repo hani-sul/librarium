@@ -1,12 +1,22 @@
 package com.hanisul.librarium.reader
 
+import android.graphics.Bitmap
 import android.graphics.PointF
+import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,7 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentContainerView
+import androidx.fragment.app.FragmentManager
 import com.hanisul.librarium.MainActivity
 import com.hanisul.librarium.data.Book
 import com.hanisul.librarium.data.Settings
@@ -32,6 +44,8 @@ import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.epub.EpubLayout
+import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.publication.services.locateProgression
 import org.readium.r2.shared.util.AbsoluteUrl
 
@@ -50,19 +64,54 @@ private fun preferences(settings: Settings, rtl: Boolean) = EpubPreferences(
 
 const val READER_TAG = "epub"
 
+/**
+ * Android may kill the process that draws the pages (low memory, or a crash in it) and by default takes the app down too.
+ * This keeps Readium's own client working and only adds the answer "handled", so the book can be reopened where it was.
+ */
+private class SturdyClient(private val inner: WebViewClient, private val onGone: () -> Unit) : WebViewClient() {
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { onGone(); return true }
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = inner.shouldOverrideUrlLoading(view, request)
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = inner.shouldInterceptRequest(view, request)
+    override fun shouldOverrideKeyEvent(view: WebView, event: KeyEvent) = inner.shouldOverrideKeyEvent(view, event)
+    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = inner.onPageStarted(view, url, favicon)
+    override fun onPageFinished(view: WebView, url: String?) = inner.onPageFinished(view, url)
+}
+
+@Composable
+fun EpubReader(book: EpubBook, record: Book, rtl: Boolean, settings: Settings, place: Place, save: (String) -> Unit, onFail: () -> Unit, onCenterTap: () -> Unit) {
+    var position by remember { mutableStateOf(record.position) }
+    var falls by remember { mutableIntStateOf(0) }
+    key(falls) {
+        EpubPages(book, position, rtl, settings, place, { position = it; save(it) }, { if (falls < 3) falls++ else onFail() }, onCenterTap)
+    }
+}
+
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
-fun EpubReader(book: EpubBook, record: Book, rtl: Boolean, settings: Settings, place: Place, save: (String) -> Unit, onCenterTap: () -> Unit) {
+private fun EpubPages(
+    book: EpubBook, position: String?, rtl: Boolean, settings: Settings, place: Place,
+    save: (String) -> Unit, onGone: () -> Unit, onCenterTap: () -> Unit,
+) {
     val activity = LocalContext.current as MainActivity
     val scope = rememberCoroutineScope()
     val container = remember { View.generateViewId() }
     var navigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
     val tap by rememberUpdatedState(onCenterTap)
 
-    AndroidView({ FragmentContainerView(it).apply { id = container } }, Modifier.fillMaxSize())
+    val turn by rememberUpdatedState { way: Int ->
+        val forward = (way > 0) != rtl
+        if (forward) navigator?.goForward(animated = true) else navigator?.goBackward(animated = true)
+        Unit
+    }
+    AndroidView({
+        PageFrame(it) { way -> turn(way) }.apply {
+            enabledForBook = book.publication.metadata.presentation.layout != EpubLayout.FIXED
+            addView(FragmentContainerView(it).apply { id = container })
+        }
+    }, Modifier.fillMaxSize())
     DisposableEffect(book) {
         val fragments = activity.supportFragmentManager
-        val start = record.position?.let { runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull() }
+        val start = position?.let { runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull() }
         val factory = EpubNavigatorFactory(book.publication).createFragmentFactory(
             initialLocator = start,
             initialPreferences = preferences(settings, rtl),
@@ -73,6 +122,17 @@ fun EpubReader(book: EpubBook, record: Book, rtl: Boolean, settings: Settings, p
             configuration = EpubNavigatorFragment.Configuration { shouldApplyInsetsPadding = false },
         )
         val fragment = factory.instantiate(activity.classLoader, EpubNavigatorFragment::class.java.name) as EpubNavigatorFragment
+        var gone = false
+        val sturdy = object : FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {
+                if (f === fragment) return
+                // Several pages share one process, so the news arrives once per page; act on the first only.
+                for (web in v.webViews()) {
+                    web.webViewClient = SturdyClient(web.webViewClient) { if (!gone) { gone = true; web.post { onGone() } } }
+                }
+            }
+        }
+        fragments.registerFragmentLifecycleCallbacks(sturdy, true)
         fragments.beginTransaction().replace(container, fragment, READER_TAG).commitNowAllowingStateLoss()
         navigator = fragment
         fragment.addInputListener(object : InputListener {
@@ -86,6 +146,7 @@ fun EpubReader(book: EpubBook, record: Book, rtl: Boolean, settings: Settings, p
         })
         onDispose {
             navigator = null
+            fragments.unregisterFragmentLifecycleCallbacks(sturdy)
             if (!fragments.isDestroyed) fragments.beginTransaction().remove(fragment).commitNowAllowingStateLoss()
         }
     }

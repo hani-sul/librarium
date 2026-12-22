@@ -19,6 +19,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
+import android.util.LruCache
 import androidx.core.content.res.ResourcesCompat
 import com.hanisul.librarium.R
 import com.hanisul.librarium.data.isRtl
@@ -47,31 +48,43 @@ class BookArt(context: Context) {
     fun render(title: String, cover: Int, width: Int, full: Boolean, brightness: Float = 1f): Bitmap {
         if (width < 400) {
             // The engraving is finer than a pixel at shelf size: work large, then reduce.
-            val large = render(title, cover, width * 4, full, brightness)
+            val large = render(title, cover, width * 4, full)
             return Bitmap.createBitmap(width, (width * RoomGeometry.BOOK_H / RoomGeometry.BOOK_W).roundToInt(), Bitmap.Config.ARGB_8888)
-                .also { drawScaled(Canvas(it), large, it.width, it.height) }
+                .also { drawScaled(Canvas(it), large, it.width, it.height, brightness) }
         }
         val height = (width * RoomGeometry.BOOK_H / RoomGeometry.BOOK_W).roundToInt()
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        drawScaled(canvas, cover(cover), width, height)
+        canvas.drawBitmap(plain(cover, width, height), 0f, 0f, null)
         val g = RoomGeometry
         val area = RectF(width * g.TITLE_L, height * g.TITLE_T, width * g.TITLE_R, height * g.TITLE_B)
         fitTitle(title, area, width.toFloat(), full)?.let { engrave(canvas, it, cover == TAN) }
         if (brightness == 1f) return out
         val dim = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        Canvas(dim).drawBitmap(out, 0f, 0f, Paint().apply {
-            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(brightness, brightness, brightness, 1f) })
-        })
+        Canvas(dim).drawBitmap(out, 0f, 0f, Paint().apply { colorFilter = dimmed(brightness) })
         out.recycle()
         return dim
     }
 
+    private fun dimmed(brightness: Float) = ColorMatrixColorFilter(ColorMatrix().apply { setScale(brightness, brightness, brightness, 1f) })
+
+    private val plains = object : LruCache<Long, Bitmap>(8) {}
+
+    /** The cover without a title; kept because many books share it. */
+    private fun plain(cover: Int, width: Int, height: Int): Bitmap {
+        val key = width.toLong() * 8 + cover
+        plains[key]?.let { return it }
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+            drawScaled(Canvas(it), cover(cover), width, height)
+            plains.put(key, it)
+        }
+    }
+
     /** Halves step by step first: a single bilinear pass would make the gilding sparkle. */
-    private fun drawScaled(canvas: Canvas, source: Bitmap, width: Int, height: Int) {
+    private fun drawScaled(canvas: Canvas, source: Bitmap, width: Int, height: Int, brightness: Float = 1f) {
         var b = source
         while (b.width >= width * 2) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
-        canvas.drawBitmap(b, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        canvas.drawBitmap(b, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { if (brightness != 1f) colorFilter = dimmed(brightness) })
     }
 
     /** Soft shadow behind a book of [width] px, with [margin] px around it. */
@@ -200,9 +213,14 @@ class BookArt(context: Context) {
         val gilt = if (tan) Color.rgb(0x54, 0x2A, 0x0C) else Color.rgb(0xE4, 0xBA, 0x64)
         val out = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
         val p = paint(s)
+        // Only the part of the cover that holds letters needs the layers.
+        val around = RectF(
+            t.lines.minOf { it.x - p.measureText(it.text) / 2 } - s * .4f, t.lines.first().baseline - s * 1.6f,
+            t.lines.maxOf { it.x + p.measureText(it.text) / 2 } + s * .4f, t.lines.last().baseline + s * 1.1f,
+        )
 
         // Light catching the far lip, only outside the letters.
-        canvas.saveLayer(null, null)
+        canvas.saveLayer(around, null)
         p.color = if (tan) Color.argb(120, 255, 226, 170) else Color.argb(130, 255, 244, 214)
         p.maskFilter = BlurMaskFilter(maxOf(s * .010f, .3f), BlurMaskFilter.Blur.NORMAL)
         draw(canvas, t, p, s * .026f, s * .026f)
@@ -213,12 +231,12 @@ class BookArt(context: Context) {
         canvas.restore()
 
         // The letters, then a dark layer with a shifted soft copy of them cut away, kept inside the letters.
-        canvas.saveLayer(null, null)
+        canvas.saveLayer(around, null)
         p.xfermode = null
         p.color = gilt
         draw(canvas, t, p, 0f, 0f)
         val inside = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
-        canvas.saveLayer(null, inside)
+        canvas.saveLayer(around, inside)
         canvas.drawColor(if (tan) Color.argb(215, 16, 5, 0) else Color.argb(246, 18, 7, 1))
         p.color = Color.BLACK
         p.xfermode = out

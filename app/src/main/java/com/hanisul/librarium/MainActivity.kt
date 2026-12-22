@@ -69,7 +69,7 @@ class MainActivity : FragmentActivity() {
             val settings by model.settings.collectAsStateWithLifecycle()
             val reading by model.reading.collectAsStateWithLifecycle()
             Box(Modifier.fillMaxSize()) {
-                RoomScreen(model, books.orEmpty(), settings, covered = reading != null)
+                RoomScreen(model, books.orEmpty(), books != null, settings, covered = reading != null)
                 if (reading == null) SheetHost(model, books.orEmpty(), settings, doors)
                 AnimatedContent(
                     reading.takeIf { model.ready }, label = "reader",

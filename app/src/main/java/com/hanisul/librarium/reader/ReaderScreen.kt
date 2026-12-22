@@ -23,8 +23,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,8 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -131,7 +133,7 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
             ) {
                 when (opened) {
                     is PdfPages -> PdfReader(opened, book, rtl, settings.night, place, { model.savePosition(id, it) }) { bar = !bar }
-                    is EpubBook -> EpubReader(opened, book, rtl, settings, place, { model.savePosition(id, it) }) { bar = !bar }
+                    is EpubBook -> EpubReader(opened, book, rtl, settings, place, { model.savePosition(id, it) }, { model.closeReader() }) { bar = !bar }
                 }
             }
             val direction = LocalLayoutDirection.current
@@ -154,6 +156,7 @@ private fun readsRtl(book: Book, opened: AutoCloseable): Boolean {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Bar(place: Place, canResize: Boolean, rtl: Boolean, direction: LayoutDirection, settings: Settings, model: AppModel) {
     var sizing by remember { mutableStateOf(false) }
@@ -189,7 +192,20 @@ private fun Bar(place: Place, canResize: Boolean, rtl: Boolean, direction: Layou
                     dragging ?: place.progress, { dragging = it },
                     Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = progressText },
                     onValueChangeFinished = { dragging?.let { place.jump(it); place.progress = it }; dragging = null },
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFFB8893D), activeTrackColor = Color(0xFFB8893D), inactiveTrackColor = ink.copy(alpha = .22f)),
+                    thumb = {
+                        Canvas(Modifier.size(22.dp)) {
+                            drawCircle(Brush.verticalGradient(listOf(Color(0xFFF0D594), Color(0xFFB8893D), Color(0xFF80571F))))
+                            drawCircle(Color(0xFF5C3D14), style = Stroke(1.dp.toPx()))
+                        }
+                    },
+                    track = { state ->
+                        Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                            val start = if (rtl) size.width else 0f
+                            val at = if (rtl) size.width * (1 - state.value) else size.width * state.value
+                            drawLine(ink.copy(alpha = .3f), Offset(0f, center.y), Offset(size.width, center.y), size.height, StrokeCap.Round)
+                            drawLine(Color(0xFFB8893D), Offset(start, center.y), Offset(at, center.y), size.height, StrokeCap.Round)
+                        }
+                    },
                 )
             }
         }
