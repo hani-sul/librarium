@@ -1,0 +1,49 @@
+package com.hanisul.librarium.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.map
+
+enum class Sort { RECENT, ADDED, NAME }
+
+data class Settings(
+    val fontScale: Float = 1f,
+    val sounds: Boolean = true,
+    val night: Boolean = false,
+    val sort: Sort = Sort.ADDED,
+    val hinted: Boolean = false,
+)
+
+private val Context.store by preferencesDataStore("settings")
+
+class Prefs(private val context: Context) {
+    private val font = floatPreferencesKey("font")
+    private val sounds = booleanPreferencesKey("sounds")
+    private val night = booleanPreferencesKey("night")
+    private val sort = stringPreferencesKey("sort")
+    private val hinted = booleanPreferencesKey("hinted")
+
+    val settings = context.store.data.map { p ->
+        Settings(
+            fontScale = p[font] ?: 1f,
+            sounds = p[sounds] ?: true,
+            night = p[night] ?: false,
+            sort = Sort.entries.find { it.name == p[sort] } ?: Sort.ADDED,
+            hinted = p[hinted] ?: false,
+        )
+    }
+
+    suspend fun save(s: Settings) {
+        context.store.edit {
+            it[font] = s.fontScale
+            it[sounds] = s.sounds
+            it[night] = s.night
+            it[sort] = s.sort.name
+            it[hinted] = s.hinted
+        }
+    }
+}

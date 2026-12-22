@@ -1,0 +1,149 @@
+package com.hanisul.librarium.room
+
+import android.graphics.Path
+import android.graphics.RectF
+
+/**
+ * Every coordinate of the room, in pixels of room.png. To swap the picture, change this file only;
+ * the rest of the app converts these to fractions of the image.
+ */
+object RoomGeometry {
+    const val WIDTH = 1159f
+    const val HEIGHT = 2576f
+
+    // Things that can be pressed.
+    val window = RectF(95f, 160f, 280f, 455f)
+    val statue = RectF(885f, 185f, 1060f, 465f)
+    val lamp = RectF(805f, 1785f, 1080f, 2185f)
+    val notebook = RectF(580f, 2140f, 985f, 2285f)
+    val watch = RectF(995f, 2180f, 1120f, 2275f)
+
+    /** Never cropped, whatever the screen's shape. */
+    val mustShow = RectF(60f, 130f, 1140f, 2305f)
+
+    // Shelves.
+    const val BOOK_W = 138f
+    const val BOOK_H = 212f
+    class Shelf(val base: Float, val centers: FloatArray)
+    val shelves = listOf(
+        Shelf(939f, floatArrayOf(416f, 578f, 740f)),
+        Shelf(1276f, floatArrayOf(434f, 596f, 758f)),
+        Shelf(1613f, floatArrayOf(434f, 596f, 758f)),
+        Shelf(1943f, floatArrayOf(401f, 558f, 715f)),
+    )
+    const val BOOK_TOUCH_W = 160f
+
+    /** Slot 0 is the right end of the top shelf; slot 11 the left end of the bottom one. */
+    fun slot(i: Int): RectF {
+        val shelf = shelves[i / 3]
+        val x = shelf.centers[2 - i % 3]
+        return RectF(x - BOOK_W / 2, shelf.base - BOOK_H, x + BOOK_W / 2, shelf.base)
+    }
+
+    /** Side walls of the bookcase; books sliding out disappear here at the latest. */
+    val bookcase = RectF(75f, 610f, 1085f, 1950f)
+    val swipeArea = RectF(300f, 610f, 900f, 1950f)
+    const val PAGE_STEP = 1040f
+
+    /** Outlines of the decorative side books and the lamp, which the sliding books pass behind. */
+    private val fronts = listOf(
+        floatArrayOf(75f, 733f, 127f, 733f, 128f, 735f, 170f, 735f, 172f, 767f, 201f, 762f, 207f, 768f, 235f, 868f, 252f, 932f, 75f, 932f),
+        floatArrayOf(75f, 1069f, 129f, 1069f, 130f, 1072f, 209f, 1070f, 211f, 1099f, 241f, 1091f, 247f, 1097f, 275f, 1185f, 296f, 1266f, 270f, 1271f, 75f, 1271f),
+        floatArrayOf(75f, 1406f, 125f, 1406f, 173f, 1403f, 216f, 1404f, 214f, 1438f, 241f, 1429f, 250f, 1434f, 276f, 1512f, 295f, 1588f, 288f, 1595f, 268f, 1607f, 75f, 1607f),
+        floatArrayOf(75f, 1735f, 90f, 1723f, 178f, 1721f, 185f, 1732f, 216f, 1732f, 213f, 1763f, 240f, 1755f, 257f, 1747f, 285f, 1835f, 298f, 1908f, 280f, 1937f, 75f, 1937f),
+        floatArrayOf(1085f, 745f, 1031f, 745f, 1030f, 735f, 987f, 735f, 985f, 767f, 959f, 761f, 949f, 768f, 928f, 838f, 902f, 934f, 1085f, 934f),
+        floatArrayOf(1085f, 1074f, 1029f, 1074f, 1027f, 1071f, 987f, 1071f, 985f, 1099f, 953f, 1092f, 945f, 1101f, 920f, 1182f, 896f, 1264f, 912f, 1271f, 1085f, 1271f),
+        floatArrayOf(1085f, 1407f, 1027f, 1407f, 1024f, 1411f, 985f, 1413f, 983f, 1439f, 946f, 1429f, 937f, 1446f, 915f, 1522f, 897f, 1592f, 914f, 1604f, 942f, 1609f, 1085f, 1609f),
+        floatArrayOf(
+            1085f, 1722f, 864f, 1722f, 868f, 1757f, 846f, 1746f, 838f, 1752f, 820f, 1815f, 819f, 1829f, 812f, 1848f,
+            803f, 1872f, 813f, 1878f, 806f, 1908f, 800f, 1932f, 830f, 1938f, 1085f, 1942f,
+        ),
+    )
+
+    fun frontsPath() = Path().apply { fronts.forEach { addPath(polygon(it)) } }
+
+    // Window glass: two leaves hinged on the outer edges, meeting on the mullion.
+    val glass = RectF(112f, 168.5f, 263f, 445f)
+    const val GLASS_SPRING_Y = 256f
+    fun glassPath() = Path().apply {
+        moveTo(glass.left, glass.bottom)
+        lineTo(glass.left, GLASS_SPRING_Y)
+        cubicTo(113f, 226f, 140f, 178f, glass.centerX(), glass.top)
+        cubicTo(235f, 178f, 262f, 226f, glass.right, GLASS_SPRING_Y)
+        lineTo(glass.right, glass.bottom)
+        close()
+    }
+
+    // The statue's gear.
+    const val GEAR_X = 973.4f
+    const val GEAR_Y = 246.4f
+    const val GEAR_R = 49.5f
+
+    // Lamp bulb, for darkening when it is off.
+    const val BULB_X = 925f
+    const val BULB_Y = 1888f
+
+    fun notebookPath() = polygon(
+        floatArrayOf(
+            581f, 2229f, 606f, 2212f, 706f, 2150f, 790f, 2146f, 823f, 2164f, 850f, 2163f, 962f, 2184f, 970f, 2203f, 980f, 2202f,
+            985f, 2222f, 975f, 2236f, 938f, 2242f, 905f, 2283f, 885f, 2283f, 735f, 2255f, 700f, 2245f, 581f, 2233f,
+        ),
+    )
+
+    // Pocket watch: case with crown, and the dial inside it.
+    val watchCase = RectF(1000f, 2204f, 1081f, 2265f)
+    val watchDial = RectF(1007f, 2208f, 1075.5f, 2251f)
+    fun watchPath() = Path().apply {
+        addOval(watchCase, Path.Direction.CW)
+        op(polygon(floatArrayOf(1056f, 2212f, 1058f, 2184f, 1090f, 2186f, 1090f, 2208f, 1072f, 2222f)), Path.Op.UNION)
+    }
+
+    // The title's place on a cover, as fractions of the cover image.
+    const val TITLE_L = .21f
+    const val TITLE_R = .86f
+    const val TITLE_T = .20f
+    const val TITLE_B = .72f
+    /** Where the cover ends and only the brass stand is left. */
+    const val COVER_BOTTOM = .9155f
+
+    // The book brought closer.
+    const val ZOOM_WIDTH = .62f
+    const val ZOOM_CENTER_Y = .4765f
+
+    private fun polygon(p: FloatArray) = Path().apply {
+        moveTo(p[0], p[1])
+        for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1])
+        close()
+    }
+}
+
+/** Placement of the room on a screen: fills it, but never crops [RoomGeometry.mustShow]. */
+class RoomFit(val width: Float, val height: Float) {
+    val scale: Float
+    val dx: Float
+    val dy: Float
+
+    init {
+        val g = RoomGeometry
+        val fill = maxOf(width / g.WIDTH, height / g.HEIGHT)
+        val whole = minOf(width / g.WIDTH, height / g.HEIGHT)
+        scale = minOf(fill, width / g.mustShow.width(), height / g.mustShow.height()).coerceAtLeast(whole)
+        fun place(screen: Float, size: Float, from: Float, to: Float): Float {
+            val centred = (screen - size * scale) / 2
+            return if (centred >= 0) centred else centred.coerceIn(minOf(screen - to * scale, -from * scale), -from * scale)
+        }
+        dx = place(width, g.WIDTH, g.mustShow.left, g.mustShow.right)
+        dy = place(height, g.HEIGHT, g.mustShow.top, g.mustShow.bottom)
+    }
+
+    fun x(v: Float) = dx + v * scale
+    fun y(v: Float) = dy + v * scale
+    fun rect(r: RectF) = RectF(x(r.left), y(r.top), x(r.right), y(r.bottom))
+
+    /** Touch area grown to at least [min] pixels each way. */
+    fun touch(r: RectF, min: Float) = rect(r).apply {
+        val gx = ((min - width()) / 2).coerceAtLeast(0f)
+        val gy = ((min - height()) / 2).coerceAtLeast(0f)
+        inset(-gx, -gy)
+    }
+}

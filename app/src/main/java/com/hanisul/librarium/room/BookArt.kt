@@ -1,0 +1,226 @@
+package com.hanisul.librarium.room
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.core.content.res.ResourcesCompat
+import com.hanisul.librarium.R
+import com.hanisul.librarium.data.isRtl
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+val coverImages = intArrayOf(
+    R.drawable.book_burgundy, R.drawable.book_green, R.drawable.book_brown,
+    R.drawable.book_black, R.drawable.book_navy, R.drawable.book_tan,
+)
+val coverNames = intArrayOf(R.string.burgundy, R.string.green, R.string.brown, R.string.black, R.string.navy, R.string.tan)
+private const val TAN = 5
+
+/** Paints covers with their titles pressed into the leather. */
+class BookArt(context: Context) {
+    private val resources = context.resources
+    private val bold: Typeface = ResourcesCompat.getFont(context, R.font.amiri_bold)!!
+    private val covers = arrayOfNulls<Bitmap>(coverImages.size)
+
+    @Synchronized
+    private fun cover(i: Int): Bitmap = covers[i] ?: BitmapFactory.decodeResource(
+        resources, coverImages[i], BitmapFactory.Options().apply { inScaled = false },
+    ).also { covers[i] = it }
+
+    /** Finished book at [width] px. [full] writes the whole title however long; otherwise 3 lines at most. */
+    fun render(title: String, cover: Int, width: Int, full: Boolean, brightness: Float = 1f): Bitmap {
+        val height = (width * RoomGeometry.BOOK_H / RoomGeometry.BOOK_W).roundToInt()
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        drawScaled(canvas, cover(cover), width, height)
+        val g = RoomGeometry
+        val area = RectF(width * g.TITLE_L, height * g.TITLE_T, width * g.TITLE_R, height * g.TITLE_B)
+        fitTitle(title, area, width.toFloat(), full)?.let { engrave(canvas, it, cover == TAN) }
+        if (brightness == 1f) return out
+        val dim = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(dim).drawBitmap(out, 0f, 0f, Paint().apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(brightness, brightness, brightness, 1f) })
+        })
+        out.recycle()
+        return dim
+    }
+
+    /** Halves step by step first: a single bilinear pass would make the gilding sparkle. */
+    private fun drawScaled(canvas: Canvas, source: Bitmap, width: Int, height: Int) {
+        var b = source
+        while (b.width >= width * 2) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
+        canvas.drawBitmap(b, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    }
+
+    /** Soft shadow behind a book of [width] px, with [margin] px around it. */
+    fun shadow(width: Int, margin: Int): Bitmap {
+        val h = (width * RoomGeometry.BOOK_H / RoomGeometry.BOOK_W).roundToInt()
+        val out = Bitmap.createBitmap(width + margin * 2, h + margin * 2, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(185, 0, 0, 0)
+            maskFilter = BlurMaskFilter(margin * .5f, BlurMaskFilter.Blur.NORMAL)
+        }
+        val o = margin.toFloat()
+        Canvas(out).drawRect(o + width * .01f, o + width * .02f, o + width * .99f, o + h * .93f, paint)
+        return out
+    }
+
+    // --- Fitting ---
+
+    class Line(val text: String, val x: Float, val baseline: Float)
+    class Fitted(val lines: List<Line>, val size: Float, val rtl: Boolean)
+
+    private fun paint(size: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = bold
+        textSize = size
+    }
+
+    fun fitTitle(title: String, area: RectF, coverWidth: Float, full: Boolean): Fitted? {
+        val words = title.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return null
+        val probe = paint(100f)
+        val cap = coverWidth * CAP
+        val floor = coverWidth * FLOOR
+        fun sizeFor(lines: List<String>): Float {
+            val widest = lines.maxOf { probe.measureText(it) } / 100
+            return minOf(cap, area.width() / widest, area.height() / inkHeight(lines, probe))
+        }
+
+        var best: List<String> = listOf(words.joinToString(" "))
+        var size = sizeFor(best)
+        val most = if (full) words.size.coerceAtMost(14) else 3.coerceAtMost(words.size)
+        for (n in 2..most) {
+            val lines = balance(words, n, probe)
+            val s = sizeFor(lines)
+            if (s > size * 1.04f) { best = lines; size = s }
+        }
+        if (!full && size < floor) {
+            // Longest word may still force smaller letters: words are never split.
+            val longest = words.maxOf { probe.measureText(it) } / 100
+            size = minOf(floor, area.width() / longest).coerceAtLeast(floor * .6f)
+            best = shorten(words, paint(size), area.width())
+            size = minOf(size, sizeFor(best))
+        }
+        val p = paint(size)
+        val top = Rect().also { p.getTextBounds(best.first(), 0, best.first().length, it) }.top
+        val first = area.centerY() - inkHeight(best, probe) * size / 2 - top
+        return Fitted(
+            best.mapIndexed { i, s -> Line(s, area.centerX(), first + i * size * PITCH) }, size, isRtl(title),
+        )
+    }
+
+    /** Height in ems from the top of the first line's ink to the bottom of the last one's. */
+    private fun inkHeight(lines: List<String>, p: TextPaint): Float {
+        val a = Rect().also { p.getTextBounds(lines.first(), 0, lines.first().length, it) }
+        val b = Rect().also { p.getTextBounds(lines.last(), 0, lines.last().length, it) }
+        return (lines.size - 1) * PITCH + (b.bottom - a.top) / p.textSize
+    }
+
+    /** Splits into [n] lines whose widest is as narrow as possible. */
+    private fun balance(words: List<String>, n: Int, p: TextPaint): List<String> {
+        val w = words.map { p.measureText(it) }
+        val space = p.measureText(" ")
+        fun width(from: Int, to: Int) = (from until to).sumOf { w[it].toDouble() }.toFloat() + space * (to - from - 1)
+        val cost = Array(n + 1) { FloatArray(words.size + 1) { Float.MAX_VALUE } }
+        val cut = Array(n + 1) { IntArray(words.size + 1) }
+        cost[0][0] = 0f
+        for (k in 1..n) for (end in k..words.size) for (from in k - 1 until end) {
+            val c = maxOf(cost[k - 1][from], width(from, end))
+            if (c < cost[k][end]) { cost[k][end] = c; cut[k][end] = from }
+        }
+        val lines = ArrayDeque<String>()
+        var end = words.size
+        for (k in n downTo 1) {
+            val from = cut[k][end]
+            lines.addFirst(words.subList(from, end).joinToString(" "))
+            end = from
+        }
+        return lines
+    }
+
+    private fun shorten(words: List<String>, p: TextPaint, width: Float): List<String> {
+        val lines = mutableListOf<String>()
+        var i = 0
+        while (i < words.size && lines.size < 3) {
+            val last = lines.size == 2
+            var line = words[i++]
+            while (i < words.size && p.measureText("$line ${words[i]}" + if (last && i < words.size - 1) "…" else "") <= width) line += " ${words[i++]}"
+            if (last && i < words.size) line += "…"
+            if (p.measureText(line) > width) line = TextUtils.ellipsize(line, p, width, TextUtils.TruncateAt.END).toString()
+            lines += line
+        }
+        return lines
+    }
+
+    // --- Engraving ---
+
+    /** Sunken gilt letters lit from the upper left: shade inside the upper-left edges, a thin light line outside the lower-right ones. */
+    private fun engrave(canvas: Canvas, t: Fitted, tan: Boolean) {
+        val s = t.size
+        val gilt = if (tan) Color.rgb(0x54, 0x2A, 0x0C) else Color.rgb(0xE4, 0xBA, 0x64)
+        val out = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        val p = paint(s)
+
+        // Light catching the far lip, only outside the letters.
+        canvas.saveLayer(null, null)
+        p.color = if (tan) Color.argb(120, 255, 226, 170) else Color.argb(130, 255, 244, 214)
+        p.maskFilter = BlurMaskFilter(maxOf(s * .010f, .3f), BlurMaskFilter.Blur.NORMAL)
+        draw(canvas, t, p, s * .026f, s * .026f)
+        p.maskFilter = null
+        p.color = Color.BLACK
+        p.xfermode = out
+        draw(canvas, t, p, 0f, 0f)
+        canvas.restore()
+
+        // The letters, then a dark layer with a shifted soft copy of them cut away, kept inside the letters.
+        canvas.saveLayer(null, null)
+        p.xfermode = null
+        p.color = gilt
+        draw(canvas, t, p, 0f, 0f)
+        val inside = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
+        canvas.saveLayer(null, inside)
+        canvas.drawColor(if (tan) Color.argb(215, 16, 5, 0) else Color.argb(238, 22, 9, 2))
+        p.color = Color.BLACK
+        p.xfermode = out
+        p.maskFilter = BlurMaskFilter(maxOf(s * .034f, .4f), BlurMaskFilter.Blur.NORMAL)
+        draw(canvas, t, p, s * .040f, s * .046f)
+        canvas.restore()
+        canvas.restore()
+    }
+
+    private fun draw(canvas: Canvas, t: Fitted, p: TextPaint, ox: Float, oy: Float) {
+        val dir = if (t.rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
+        for (line in t.lines) {
+            val w = ceil(p.measureText(line.text)).toInt() + (p.textSize).toInt() + 2
+            val layout = StaticLayout.Builder.obtain(line.text, 0, line.text.length, p, w)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER).setTextDirection(dir).setIncludePad(false).setMaxLines(1).build()
+            canvas.save()
+            canvas.translate(line.x - w / 2f + ox, line.baseline - layout.getLineBaseline(0) + oy)
+            layout.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    private companion object {
+        /** Letter size limits as fractions of the cover's width, and line pitch in ems. Measured on preview.jpg. */
+        const val CAP = .24f
+        const val FLOOR = .105f
+        const val PITCH = 1.16f
+    }
+}

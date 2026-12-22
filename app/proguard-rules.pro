@@ -1,0 +1,3 @@
+-keep class org.readium.r2.** { *; }
+-dontwarn org.readium.r2.**
+-dontwarn org.slf4j.**

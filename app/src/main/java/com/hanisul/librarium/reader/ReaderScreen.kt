@@ -1,0 +1,246 @@
+package com.hanisul.librarium.reader
+
+import android.os.PowerManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.hanisul.librarium.AppModel
+import com.hanisul.librarium.MainActivity
+import com.hanisul.librarium.R
+import com.hanisul.librarium.data.Book
+import com.hanisul.librarium.data.BookFault
+import com.hanisul.librarium.data.Fault
+import com.hanisul.librarium.data.Format
+import com.hanisul.librarium.data.Settings
+import com.hanisul.librarium.data.isRtl
+import com.hanisul.librarium.ui.FontSizeControl
+import com.hanisul.librarium.ui.Words
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+val DayPage = Color(0xFFF3E7CF)
+val DayInk = Color(0xFF3B2415)
+val NightPage = Color(0xFF1B130D)
+val NightInk = Color(0xFFE3C89A)
+fun pageColor(night: Boolean) = if (night) NightPage else DayPage
+fun inkColor(night: Boolean) = if (night) NightInk else DayInk
+
+/** What the bar needs to know about the open book, whichever kind it is. */
+class Place {
+    /** 0..1 through the book. */
+    var progress by mutableFloatStateOf(0f)
+    var jump: (Float) -> Unit = {}
+}
+
+@Composable
+fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
+    val files = model.app.files
+    BackHandler { model.closeReader() }
+    val content by produceState<Pair<Book, AutoCloseable>?>(null, id) {
+        val book = model.book(id)
+        if (book == null) { model.closeReader(); return@produceState }
+        try {
+            val file = model.app.vault.file(book)
+            val opened: AutoCloseable = withContext(Dispatchers.IO) {
+                when (book.format) {
+                    Format.PDF -> PdfPages(files.openPdf(file, book.title))
+                    Format.EPUB -> files.openEpub(file, book.title).let { p -> EpubBook(p) }
+                }
+            }
+            value = book to opened
+            model.opened(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BookFault) {
+            model.closeReader(e)
+        } catch (e: Exception) {
+            model.closeReader(BookFault(Fault.CORRUPT, book.title, e))
+        }
+    }
+    DisposableEffect(content) { val c = content?.second; onDispose { c?.close() } }
+
+    val page = pageColor(settings.night)
+    var bar by remember { mutableStateOf(false) }
+    val place = remember { Place() }
+    ReadingWindow(barShown = bar, night = settings.night)
+    ReadingClock(model, running = content != null)
+
+    val toggleText = stringResource(R.string.toggle_bar)
+    Box(Modifier.fillMaxSize().background(page)) {
+        content?.let { (book, opened) ->
+            val rtl = readsRtl(book, opened)
+            // The camera cut-out strip stays blank so the text never jumps when the bars come and go.
+            Box(
+                Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)
+                    .semantics { onClick(toggleText) { bar = !bar; true } },
+            ) {
+                when (opened) {
+                    is PdfPages -> PdfReader(opened, book, rtl, settings.night, place, { model.savePosition(id, it) }) { bar = !bar }
+                    is EpubBook -> EpubReader(opened, book, rtl, settings, place, { model.savePosition(id, it) }) { bar = !bar }
+                }
+            }
+            val direction = LocalLayoutDirection.current
+            AnimatedVisibility(
+                bar, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
+            ) {
+                Bar(place, book.format == Format.EPUB, rtl, direction, settings, model)
+            }
+        }
+    }
+}
+
+private fun readsRtl(book: Book, opened: AutoCloseable): Boolean {
+    val language = book.language?.substringBefore('-')?.lowercase()
+    return when {
+        opened is PdfPages -> isRtl(book.title)
+        language.isNullOrEmpty() || language == "und" -> isRtl(book.title)
+        else -> language in setOf("ar", "ara", "fa", "fas", "per", "ur", "urd", "he", "heb", "ps", "ckb", "ug", "yi", "sd", "dv")
+    }
+}
+
+@Composable
+private fun Bar(place: Place, canResize: Boolean, rtl: Boolean, direction: LayoutDirection, settings: Settings, model: AppModel) {
+    var sizing by remember { mutableStateOf(false) }
+    val ink = inkColor(settings.night)
+    val back = if (settings.night) Color(0xFF2C1F15) else Color(0xFFE6D3AC)
+    Column(
+        Modifier.fillMaxWidth().background(back).clickable(enabled = false) {}.navigationBarsPadding().padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (sizing && canResize) FontSizeControl(settings.fontScale) { s -> model.update { it.copy(fontScale = s) } }
+        Row(Modifier.fillMaxWidth().height(60.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            val backText = stringResource(R.string.back)
+            Canvas(Modifier.size(48.dp).clickable(role = Role.Button) { model.closeReader() }.semantics { contentDescription = backText }.padding(15.dp)) {
+                // Points to where "back" is in the interface's direction.
+                val near = if (direction == LayoutDirection.Rtl) size.width else 0f
+                val far = size.width - near
+                val y = size.height / 2
+                val bend = if (near == 0f) size.width * .42f else size.width * .58f
+                for ((a, b) in listOf(Offset(near, y) to Offset(far, y), Offset(near, y) to Offset(bend, size.height * .12f), Offset(near, y) to Offset(bend, size.height * .88f)))
+                    drawLine(ink, a, b, 2.dp.toPx(), StrokeCap.Round)
+            }
+            if (canResize) {
+                val sizeText = stringResource(R.string.font_size)
+                Box(
+                    Modifier.size(48.dp).clickable(role = Role.Button) { sizing = !sizing }.semantics { contentDescription = sizeText },
+                    contentAlignment = Alignment.Center,
+                ) { Words(if (direction == LayoutDirection.Rtl) "أأ" else "Aa", size = 23.sp, bold = true, color = ink) }
+            }
+            var dragging by remember { mutableStateOf<Float?>(null) }
+            val progressText = stringResource(R.string.progress)
+            CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                Slider(
+                    dragging ?: place.progress, { dragging = it },
+                    Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = progressText },
+                    onValueChangeFinished = { dragging?.let { place.jump(it); place.progress = it }; dragging = null },
+                    colors = SliderDefaults.colors(thumbColor = Color(0xFFB8893D), activeTrackColor = Color(0xFFB8893D), inactiveTrackColor = ink.copy(alpha = .22f)),
+                )
+            }
+        }
+    }
+}
+
+/** Hides the system bars while reading and keeps the screen on. */
+@Composable
+private fun ReadingWindow(barShown: Boolean, night: Boolean) {
+    val view = LocalView.current
+    val window = (LocalContext.current as? MainActivity)?.window ?: return
+    val control = remember(view) { WindowCompat.getInsetsController(window, view) }
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        control.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        onDispose {
+            view.keepScreenOn = false
+            control.show(WindowInsetsCompat.Type.systemBars())
+            control.isAppearanceLightStatusBars = false
+            control.isAppearanceLightNavigationBars = false
+        }
+    }
+    LaunchedEffect(barShown, night) {
+        control.isAppearanceLightStatusBars = !night
+        control.isAppearanceLightNavigationBars = !night
+        if (barShown) control.show(WindowInsetsCompat.Type.systemBars()) else control.hide(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
+/** Counts reading time: book open, app in front, screen on, and a touch within the last 3 minutes. */
+@Composable
+private fun ReadingClock(model: AppModel, running: Boolean) {
+    val activity = LocalContext.current as? MainActivity ?: return
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        val power = activity.getSystemService(PowerManager::class.java)
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            activity.touched()
+            var unsaved = 0L
+            try {
+                while (true) {
+                    delay(1000)
+                    if (power.isInteractive && activity.idleMillis() < IDLE_LIMIT) unsaved++
+                    if (unsaved >= 15) { model.addReadingTime(unsaved); unsaved = 0 }
+                }
+            } finally {
+                if (unsaved > 0) model.addReadingTime(unsaved)
+            }
+        }
+    }
+}
+
+const val IDLE_LIMIT = 3 * 60_000L

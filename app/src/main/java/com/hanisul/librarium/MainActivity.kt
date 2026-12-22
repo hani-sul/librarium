@@ -1,0 +1,111 @@
+package com.hanisul.librarium
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+import android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hanisul.librarium.reader.READER_TAG
+import com.hanisul.librarium.reader.ReaderScreen
+import com.hanisul.librarium.room.RoomScreen
+import com.hanisul.librarium.ui.Doors
+import com.hanisul.librarium.ui.SheetHost
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+
+class MainActivity : FragmentActivity() {
+    private val model: AppModel by viewModels()
+    private var lastTouch = 0L
+    private var thenPick = false
+
+    private val picker = registerForActivityResult(OpenMultipleDocuments()) { model.picked(it) }
+    private val access = registerForActivityResult(StartActivityForResult()) { accessAnswered() }
+    private val oldAccess = registerForActivityResult(RequestMultiplePermissions()) { accessAnswered() }
+    private val backupTo = registerForActivityResult(CreateDocument("application/zip")) { model.saveBackup(it) }
+    private val backupFrom = registerForActivityResult(OpenDocument()) { model.restoreBackup(it) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // The system may bring back an EPUB page it saved; it can't live without its book, and ReaderScreen makes a new one.
+        if (savedInstanceState != null) supportFragmentManager.fragmentFactory = EpubNavigatorFragment.createDummyFactory()
+        super.onCreate(savedInstanceState)
+        supportFragmentManager.findFragmentByTag(READER_TAG)?.let { supportFragmentManager.beginTransaction().remove(it).commitNow() }
+        thenPick = savedInstanceState?.getBoolean("thenPick") ?: false
+
+        val clear = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(clear, clear)
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        val doors = Doors(
+            pick = ::pick,
+            askAccess = ::askAccess,
+            saveBackup = { if (model.books.value.isNullOrEmpty()) model.sheet = Sheet.Message(listOf(Note.Text(R.string.backup_empty))) else backupTo.launch("Librarium.zip") },
+            restoreBackup = { backupFrom.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+            link = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } },
+        )
+        setContent {
+            val books by model.books.collectAsStateWithLifecycle()
+            val settings by model.settings.collectAsStateWithLifecycle()
+            val reading by model.reading.collectAsStateWithLifecycle()
+            Box(Modifier.fillMaxSize()) {
+                RoomScreen(model, books.orEmpty(), settings, covered = reading != null)
+                if (reading == null) SheetHost(model, books.orEmpty(), settings, doors)
+                AnimatedContent(
+                    reading.takeIf { model.ready }, label = "reader",
+                    transitionSpec = { (if (targetState != null) fadeIn(tween(80)) else EnterTransition.None) togetherWith fadeOut(tween(260)) },
+                ) { id -> if (id != null) ReaderScreen(model, id, settings) else Box(Modifier) }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("thenPick", thenPick)
+    }
+
+    override fun onUserInteraction() = touched()
+    fun touched() { lastTouch = SystemClock.elapsedRealtime() }
+    fun idleMillis() = SystemClock.elapsedRealtime() - lastTouch
+
+    private fun pick() {
+        model.sheet = null
+        runCatching { picker.launch(arrayOf("application/pdf", "application/epub+zip", "application/octet-stream")) }
+    }
+
+    private fun askAccess(thenPick: Boolean) {
+        this.thenPick = thenPick
+        if (Build.VERSION.SDK_INT >= 30) {
+            val mine = Intent(ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+            runCatching { access.launch(mine) }.onFailure { access.launch(Intent(ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+        } else oldAccess.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
+    }
+
+    private fun accessAnswered() {
+        when {
+            !model.app.files.hasAccess() -> model.sheet = Sheet.Message(listOf(Note.Text(R.string.permission_denied)))
+            thenPick -> pick()
+            else -> model.sheet = null
+        }
+    }
+}
