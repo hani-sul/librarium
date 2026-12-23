@@ -3,6 +3,20 @@
 الأحدث أولًا. قسم كل إصدار يظهر كما هو في صفحة Releases وفي ورقة التحديث داخل التطبيق.
 Newest first. Each version's part is shown as it is in Releases and on the app's update sheet.
 
+## 1.5 — 2026-12-23
+
+### العربية
+
+- مراجعة للكود وتنظيفه، بلا تغيير في الشكل أو المزايا.
+- إيقاف تنزيل التحديث ثم إعادته يعمل بثبات أكبر.
+- لا يتوقف التطبيق إذا مُنع عنه الإنترنت من إعدادات الجوال، أو إذا اختير ملف نصي ضخم جدًا.
+
+### English
+
+- The code was reviewed and tidied; nothing looks or works differently.
+- Stopping an update's download and starting it again is steadier.
+- The app no longer stops when the phone's settings refuse it the internet, or when a huge text file is chosen.
+
 ## 1.4 — 2026-12-23
 
 ### العربية

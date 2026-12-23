@@ -82,7 +82,7 @@ class MainActivity : FragmentActivity() {
             saveBackup = { if (model.books.value.isNullOrEmpty()) model.sheet = Sheet.Message(listOf(Note.Text(R.string.backup_empty))) else backupTo.launch("Librarium.zip") },
             restoreBackup = { backupFrom.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
             language = { Language.choose(this, it) },
-            allowInstall = { installAccess.launch(Intent(ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) },
+            allowInstall = { runCatching { installAccess.launch(Intent(ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) } },
             link = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } },
         )
         setContent {

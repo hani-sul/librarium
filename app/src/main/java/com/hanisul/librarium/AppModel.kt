@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -56,7 +57,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
-import java.util.UUID
 
 class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -200,7 +200,10 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
         if (!app.updates.mayInstall()) { sheet = Sheet.MayInstall(release); return }
         progress = 0f
         sheet = Sheet.Downloading
+        val before = updating
         updating = viewModelScope.launch {
+            // A stopped download may still be waiting for the network, and clears the folder when it ends.
+            before?.cancelAndJoin()
             try {
                 val file = app.updates.download(release) { progress = it }
                 sheet = Sheet.Busy(R.string.busy_installing)

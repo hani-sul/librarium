@@ -11,6 +11,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,7 +27,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentContainerView
@@ -154,7 +154,7 @@ private fun EpubPages(
     book: EpubBook, position: String?, rtl: Boolean, settings: Settings, place: Place,
     save: (String) -> Unit, onGone: () -> Unit, onCenterTap: () -> Unit,
 ) {
-    val activity = LocalContext.current as MainActivity
+    val activity = LocalActivity.current as MainActivity
     val scope = rememberCoroutineScope()
     val container = remember { View.generateViewId() }
     var navigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }

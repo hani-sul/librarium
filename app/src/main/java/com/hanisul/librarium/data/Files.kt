@@ -94,6 +94,10 @@ class Files(private val context: Context) {
         } catch (e: Exception) {
             cached?.delete()
             throw if (e is BookFault) e else BookFault(Fault.UNREADABLE, name, e)
+        } catch (e: OutOfMemoryError) {
+            // A text file far bigger than any book.
+            cached?.delete()
+            throw BookFault(Fault.UNREADABLE, name, e)
         }
     }
 

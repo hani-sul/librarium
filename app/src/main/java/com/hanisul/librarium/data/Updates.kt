@@ -45,7 +45,7 @@ class Updates(private val context: Context) {
         val source = source ?: return@withContext null
         val connection = open(source)
         try {
-            when (val code = connection.responseCode) {
+            when (val code = connection.answer()) {
                 200 -> try { parse(connection.inputStream.use { String(it.readBytes()) }, version) } catch (e: JSONException) { throw IOException(e) }
                 // Nothing has been released yet.
                 404 -> null
@@ -64,7 +64,8 @@ class Updates(private val context: Context) {
             val hash = MessageDigest.getInstance("SHA-256")
             var done = 0L
             try {
-                if (connection.responseCode != 200) throw IOException("answer ${connection.responseCode}")
+                val code = connection.answer()
+                if (code != 200) throw IOException("answer $code")
                 connection.inputStream.use { from ->
                     file.outputStream().use { to ->
                         val buffer = ByteArray(1 shl 16)
@@ -139,8 +140,9 @@ class Updates(private val context: Context) {
                     setAppPackageName(context.packageName)
                     setSize(file.length())
                 }
-                val id = installer.createSession(params)
+                var id = 0
                 try {
+                    id = installer.createSession(params)
                     installer.openSession(id).use { session ->
                         session.openWrite("update", 0, file.length()).use { to ->
                             file.inputStream().use { it.copyTo(to) }
@@ -151,7 +153,7 @@ class Updates(private val context: Context) {
                         session.commit(reply.intentSender)
                     }
                 } catch (e: Exception) {
-                    runCatching { installer.abandonSession(id) }
+                    if (id != 0) runCatching { installer.abandonSession(id) }
                     throw if (e is IOException) e else IOException(e)
                 } finally { clear() }
             }
@@ -174,6 +176,9 @@ class Updates(private val context: Context) {
         setRequestProperty("User-Agent", "Librarium")
         setRequestProperty("Accept", if (address == source) "application/vnd.github+json" else "application/octet-stream")
     }
+
+    /** Some phones let the internet be refused to a single app, and then say so in their own way. */
+    private fun HttpURLConnection.answer(): Int = try { responseCode } catch (e: SecurityException) { throw IOException(e) }
 
     companion object {
         /** Tests set this to null, so that they never go online. */

@@ -2,6 +2,7 @@ package com.hanisul.librarium.reader
 
 import android.os.PowerManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,7 +47,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -236,7 +236,7 @@ private fun Bar(place: Place, rtl: Boolean, direction: LayoutDirection, settings
 @Composable
 private fun ReadingWindow(barShown: Boolean, night: Boolean) {
     val view = LocalView.current
-    val window = (LocalContext.current as? MainActivity)?.window ?: return
+    val window = (LocalActivity.current as? MainActivity)?.window ?: return
     val control = remember(view) { WindowCompat.getInsetsController(window, view) }
     DisposableEffect(Unit) {
         view.keepScreenOn = true
@@ -258,7 +258,7 @@ private fun ReadingWindow(barShown: Boolean, night: Boolean) {
 /** Counts reading time: book open, app in front, screen on, and a touch within the last 3 minutes. */
 @Composable
 private fun ReadingClock(model: AppModel, running: Boolean) {
-    val activity = LocalContext.current as? MainActivity ?: return
+    val activity = LocalActivity.current as? MainActivity ?: return
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
