@@ -1,5 +1,5 @@
 # Draws the launcher icon's foreground: an old, precious book lying wide open. The background stays as it is.
-# Usage: python3 tools/art/icon.py app/src/main/res/drawable-nodpi app/src/main/res/mipmap-xxxhdpi/ic_launcher_fg.webp
+# Usage: python3 tools/art/icon.py app/src/main/res/drawable-nodpi app/src/main/res/mipmap-xxxhdpi/ic_open_book_fg.webp
 import numpy as np, sys
 from PIL import Image, ImageDraw, ImageFilter
 from scipy.ndimage import gaussian_filter, map_coordinates

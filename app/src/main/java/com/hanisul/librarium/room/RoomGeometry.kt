@@ -117,8 +117,8 @@ object RoomGeometry {
     // Pocket watch: case with crown, and the dial inside it.
     val watchCase = RectF(1000.5f, 2206.5f, 1080f, 2257f)
     val watchDial = RectF(1008f, 2209.5f, 1074.5f, 2249f)
-    /** Twelve o'clock lies by the crown. */
-    const val WATCH_TURN = 29f
+    /** How far twelve o'clock lies from the top, in degrees. Upright, so the time reads at a glance, though the crown leans. */
+    const val WATCH_TURN = 0f
     val watchBox = RectF(998f, 2185f, 1092f, 2259f)
     fun watchPath() = Path().apply {
         addOval(watchCase, Path.Direction.CW)
