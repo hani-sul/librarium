@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
@@ -32,6 +33,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import com.hanisul.librarium.Sound
 import com.hanisul.librarium.SoundBox
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import java.time.LocalTime
 import kotlin.math.PI
 import kotlin.math.cos
@@ -94,13 +97,16 @@ fun DrawScope.drawSky(sky: Sky) {
 }
 
 /** Closed glass: painted by daylight, steeped in the colour of the hour, with the moon showing through at night. */
-fun DrawScope.drawGlass(sky: Sky, glass: Path) = clipPath(glass) {
+fun DrawScope.drawGlass(sky: Sky, room: ImageBitmap, glass: Path) = clipPath(glass) {
+    // The piece of the picture is drawn again through a colour filter: a Multiply rectangle covers the glass on Android 9.
     val r = RoomGeometry.glass
-    drawRect(sky.glass, Offset(r.left, r.top), Size(r.width(), r.height()), blendMode = BlendMode.Multiply)
+    val at = IntOffset(r.left.toInt(), r.top.toInt())
+    val size = IntSize(r.width().toInt() + 2, r.height().toInt() + 2)
+    drawImage(room, at, size, at, size, colorFilter = ColorFilter.lighting(sky.glass, Color.Black))
     if (sky.night > 0f) {
         val at = sky.moon
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFDDE6FF).copy(alpha = .62f * sky.night), Color(0xFF8CA5E0).copy(alpha = .26f * sky.night), Color.Transparent), at, 105f), 105f, at, blendMode = BlendMode.Screen)
-        drawCircle(Color(0xFFF4F3E4), 14f, at, alpha = .62f * sky.night, blendMode = BlendMode.Screen)
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFDDE6FF).copy(alpha = .5f * sky.night), Color(0xFF8CA5E0).copy(alpha = .2f * sky.night), Color.Transparent), at, 105f), 105f, at, blendMode = BlendMode.Plus)
+        drawCircle(Color(0xFFF4F3E4), 14f, at, alpha = .5f * sky.night)
     }
 }
 

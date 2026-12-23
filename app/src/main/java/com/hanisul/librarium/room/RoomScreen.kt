@@ -457,7 +457,7 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
                 }
                 if (gear.value != 0f) rotate(gear.value, Offset(g.GEAR_X, g.GEAR_Y)) { drawPiece(shown.gear) }
                 plaque?.let { translate(g.plaqueFace.left, g.plaqueFace.top) { scale(1 / fit.scale, 1 / fit.scale, Offset.Zero) { drawImage(it) } } }
-                if (windowOpen.value <= 0f) drawGlass(sky, glassPath)
+                if (windowOpen.value <= 0f) drawGlass(sky, shown.room, glassPath)
                 drawWindow(shown, sky, glassPath, windowOpen.value)
                 drawHour(sky, night)
                 drawNight(maxOf(night, flicker.value), sky)
