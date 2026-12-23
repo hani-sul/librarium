@@ -26,7 +26,7 @@ Under `app/src/main/java/com/hanisul/librarium/`:
 | `ui/Paper.kt`, `ui/Sheets.kt` | The paper style and every sheet; `SettingsSheet` is there |
 | `data/` | Database, settings, files, backup, updates |
 
-`tools/make_sounds.py` makes the sounds (`docs/SOUNDS.md`). `tools/art/` drew the added pictures. `tools/art/film.py` makes the film and pictures in `docs/media` from `FilmTest`; run it again when the look changes.
+`tools/make_sounds.py` makes the sounds (`docs/SOUNDS.md`). `tools/art/` drew the added pictures. `tools/art/film.py` makes the film and pictures in `docs/media` from `FilmTest`; run it again when the look changes. The player in `README.md` shows a copy the owner uploaded (GitHub plays no film kept in the repository; the copy hangs on the closed issue #1, which must not be deleted): when the film changes, ask the owner to upload the new one and send its `user-attachments` link.
 
 ## Building and testing
 
