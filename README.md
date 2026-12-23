@@ -4,9 +4,7 @@
 
 **مكتبة فيكتورية لكتبك على أندرويد · A Victorian library for your books, on Android**
 
-[![Librarium](docs/media/film.webp)](docs/media/librarium.mp4)
-
-▶ [الفيديو مع الأصوات · The film, with its sounds](docs/media/librarium.mp4)
+![Librarium](docs/media/film.webp)
 
 </div>
 
