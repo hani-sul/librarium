@@ -29,20 +29,25 @@ import kotlin.math.roundToInt
 val coverImages = intArrayOf(
     R.drawable.book_burgundy, R.drawable.book_green, R.drawable.book_brown,
     R.drawable.book_black, R.drawable.book_navy, R.drawable.book_tan,
+    R.drawable.book_teal, R.drawable.book_plum, R.drawable.book_olive,
+    R.drawable.book_rust, R.drawable.book_slate, R.drawable.book_ivory,
+    R.drawable.book_rose, R.drawable.book_peacock, R.drawable.book_coffee,
 )
-val coverNames = intArrayOf(R.string.burgundy, R.string.green, R.string.brown, R.string.black, R.string.navy, R.string.tan)
-private const val TAN = 5
+val coverNames = intArrayOf(R.string.burgundy, R.string.green, R.string.brown, R.string.black, R.string.navy, R.string.tan,
+    R.string.teal, R.string.plum, R.string.olive, R.string.rust, R.string.slate, R.string.ivory, R.string.rose, R.string.peacock, R.string.coffee)
+/** Covers too pale for gilt letters. */
+private val PALE = setOf(5, 11)
 
 /** Paints covers with their titles pressed into the leather. */
 class BookArt(context: Context) {
     private val resources = context.resources
     private val bold: Typeface = ResourcesCompat.getFont(context, R.font.amiri_bold)!!
-    private val covers = arrayOfNulls<Bitmap>(coverImages.size)
+    private val covers = LruCache<Int, Bitmap>(6)
 
     @Synchronized
     private fun cover(i: Int): Bitmap = covers[i] ?: BitmapFactory.decodeResource(
-        resources, coverImages[i], BitmapFactory.Options().apply { inScaled = false },
-    ).also { covers[i] = it }
+        resources, coverImages.getOrElse(i) { coverImages[0] }, BitmapFactory.Options().apply { inScaled = false },
+    ).also { covers.put(i, it) }
 
     /** Finished book at [width] px. [full] writes the whole title however long; otherwise 3 lines at most. */
     fun render(title: String, cover: Int, width: Int, full: Boolean, brightness: Float = 1f): Bitmap {
@@ -58,7 +63,7 @@ class BookArt(context: Context) {
         canvas.drawBitmap(plain(cover, width, height), 0f, 0f, null)
         val g = RoomGeometry
         val area = RectF(width * g.TITLE_L, height * g.TITLE_T, width * g.TITLE_R, height * g.TITLE_B)
-        fitTitle(title, area, width.toFloat(), full)?.let { engrave(canvas, it, cover == TAN) }
+        fitTitle(title, area, width.toFloat(), full)?.let { engrave(canvas, it, cover in PALE) }
         if (brightness == 1f) return out
         val dim = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         Canvas(dim).drawBitmap(out, 0f, 0f, Paint().apply { colorFilter = dimmed(brightness) })
@@ -68,11 +73,11 @@ class BookArt(context: Context) {
 
     private fun dimmed(brightness: Float) = ColorMatrixColorFilter(ColorMatrix().apply { setScale(brightness, brightness, brightness, 1f) })
 
-    private val plains = object : LruCache<Long, Bitmap>(8) {}
+    private val plains = object : LruCache<Long, Bitmap>(16 shl 20) { override fun sizeOf(key: Long, value: Bitmap) = value.byteCount }
 
     /** The cover without a title; kept because many books share it. */
     private fun plain(cover: Int, width: Int, height: Int): Bitmap {
-        val key = width.toLong() * 8 + cover
+        val key = width.toLong() * 64 + cover
         plains[key]?.let { return it }
         return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
             drawScaled(Canvas(it), cover(cover), width, height)
@@ -85,6 +90,16 @@ class BookArt(context: Context) {
         var b = source
         while (b.width >= width * 2) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
         canvas.drawBitmap(b, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { if (brightness != 1f) colorFilter = dimmed(brightness) })
+    }
+
+    /** The library's name cut into the brass, on a clear picture of the plaque's face [width] × [height] px. Letters shrink until the whole name is inside. */
+    fun plaque(name: String, width: Int, height: Int): Bitmap? {
+        val fine = 3
+        val large = Bitmap.createBitmap(width * fine, height * fine, Bitmap.Config.ARGB_8888)
+        val area = RectF(0f, 0f, large.width.toFloat(), large.height.toFloat()).apply { inset(width() * .02f, height() * .06f) }
+        val fitted = fitTitle(name, area, large.height * 2.1f, true, 2) ?: return null
+        engrave(Canvas(large), fitted, true)
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { drawScaled(Canvas(it), large, width, height) }
     }
 
     /** Soft shadow behind a book of [width] px, with [margin] px around it. */
@@ -110,7 +125,7 @@ class BookArt(context: Context) {
         textSize = size
     }
 
-    fun fitTitle(title: String, area: RectF, coverWidth: Float, full: Boolean): Fitted? {
+    fun fitTitle(title: String, area: RectF, coverWidth: Float, full: Boolean, mostLines: Int = 14): Fitted? {
         val words = title.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return null
         val probe = paint(100f)
@@ -123,7 +138,7 @@ class BookArt(context: Context) {
 
         var best: List<String> = listOf(words.joinToString(" "))
         var size = sizeFor(best)
-        val most = if (full) words.size.coerceAtMost(14) else 3.coerceAtMost(words.size)
+        val most = if (full) words.size.coerceAtMost(mostLines) else 3.coerceAtMost(words.size)
         for (n in 2..most) {
             val lines = balance(words, n, probe)
             val s = sizeFor(lines)

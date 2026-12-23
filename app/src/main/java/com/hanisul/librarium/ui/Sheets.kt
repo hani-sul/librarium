@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.hanisul.librarium.room.RoomFit
 import com.hanisul.librarium.room.RoomGeometry
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hanisul.librarium.AppModel
+import com.hanisul.librarium.Language
 import com.hanisul.librarium.Note
 import com.hanisul.librarium.R
 import com.hanisul.librarium.Sheet
@@ -75,7 +78,7 @@ import com.hanisul.librarium.room.coverNames
 import java.io.File
 
 /** Actions that need the activity. */
-class Doors(val pick: () -> Unit, val askAccess: (thenPick: Boolean) -> Unit, val saveBackup: () -> Unit, val restoreBackup: () -> Unit, val link: (String) -> Unit)
+class Doors(val pick: () -> Unit, val askAccess: (thenPick: Boolean) -> Unit, val saveBackup: () -> Unit, val restoreBackup: () -> Unit, val language: (String) -> Unit, val link: (String) -> Unit)
 
 const val KOFI = "https://ko-fi.com/hanisul/5"
 const val SIGNATURE = "https://x.com/hany_sul"
@@ -145,6 +148,9 @@ fun SheetHost(model: AppModel, books: List<Book>, settings: Settings, doors: Doo
                 is Sheet.BookMenu -> books.find { it.id == sheet.id }?.let { BookSheet(model, it) }
                 is Sheet.Busy -> Words(stringResource(sheet.text), Modifier.padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite }, 22.sp)
                 is Sheet.Message -> MessageSheet(sheet.notes, close)
+                Sheet.EmptyShelves -> EmptySheet(model, books.size, close)
+                Sheet.Plaque -> PlaqueSheet(model, settings, close)
+                Sheet.Guide -> GuideSheet { model.sheet = Sheet.Settings }
                 Sheet.Watch -> Unit
             }
         }
@@ -214,7 +220,19 @@ private fun SettingsSheet(model: AppModel, settings: Settings, doors: Doors) {
     Heading(stringResource(R.string.settings))
     Words(stringResource(R.string.font_size), bold = true)
     FontSizeControl(settings.fontScale) { s -> model.update { it.copy(fontScale = s) } }
-    Words(stringResource(R.string.font_sample), size = (17 * settings.fontScale).sp, color = FadedInk, maxLines = 2)
+    Flourish()
+    val language = Language.shown(LocalContext.current)
+    // Named in both languages, so whoever needs it can find it.
+    Words("اللغة  ·  Language", bold = true)
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+        for ((tag, name) in listOf("ar" to "العربية", "en" to "English")) {
+            val chosen = language == tag
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.RadioButton) { doors.language(tag) }.semantics { selected = chosen },
+                Alignment.Center,
+            ) { Words(name, size = 18.sp, bold = chosen, color = if (chosen) Ink else FadedInk.copy(alpha = .65f)) }
+        }
+    }
     Flourish()
     val sounds = stringResource(R.string.sounds)
     Row(
@@ -233,6 +251,8 @@ private fun SettingsSheet(model: AppModel, settings: Settings, doors: Doors) {
         BrassButton(stringResource(R.string.backup_save), onClick = doors.saveBackup)
         BrassButton(stringResource(R.string.backup_restore), onClick = doors.restoreBackup)
     }
+    Flourish()
+    Choice(stringResource(R.string.guide)) { model.sheet = Sheet.Guide }
     Flourish()
     BrassButton(stringResource(R.string.support), Modifier.padding(top = 4.dp)) { doors.link(KOFI) }
     Choice(stringResource(R.string.signature), color = FadedInk) { doors.link(SIGNATURE) }
@@ -274,19 +294,68 @@ private fun BookSheet(model: AppModel, book: Book) {
     Choice(stringResource(R.string.rename)) { renaming = true }
     Flourish()
     Words(stringResource(R.string.cover_color), size = 22.sp)
-    for (row in 0..1) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-        for (i in row * 3 until row * 3 + 3) {
+    for (row in coverImages.indices.chunked(5)) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+        for (i in row) {
             val name = stringResource(coverNames[i])
             Box(
-                Modifier.padding(3.dp).size(62.dp, 84.dp)
+                Modifier.weight(1f).padding(vertical = 2.dp).height(74.dp)
                     .then(if (i == book.cover) Modifier.border(2.dp, Ink, RoundedCornerShape(4.dp)) else Modifier)
                     .clickable(role = Role.RadioButton) { model.recolor(book.id, i); model.sheet = null }
-                    .semantics { contentDescription = name; selected = i == book.cover }.padding(5.dp),
+                    .semantics { contentDescription = name; selected = i == book.cover }.padding(horizontal = 1.dp, vertical = 4.dp),
             ) { Image(painterResource(coverImages[i]), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         }
     }
     Flourish()
     Choice(stringResource(R.string.delete), color = Color(0xFF7A1F14)) { deleting = true }
+}
+
+/** After the cigar is put out: every book goes home. */
+@Composable
+private fun EmptySheet(model: AppModel, count: Int, close: () -> Unit) {
+    if (count == 0) {
+        Words(stringResource(R.string.empty_already), Modifier.padding(vertical = 8.dp))
+        BrassButton(stringResource(R.string.ok), onClick = close)
+        return
+    }
+    Heading(stringResource(R.string.empty_title))
+    Words(pluralStringResource(R.plurals.empty_why, count, count), Modifier.padding(vertical = 8.dp), size = 18.sp)
+    Buttons(stringResource(R.string.empty_yes), { model.deleteAll() }, close)
+}
+
+const val PLAQUE_MOST = 28
+
+@Composable
+private fun PlaqueSheet(model: AppModel, settings: Settings, close: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(settings.plaque) }
+    Heading(stringResource(R.string.plaque_title))
+    InkField(name, stringResource(R.string.plaque_hint)) { name = it.replace('\n', ' ').trimStart().take(PLAQUE_MOST) }
+    Words("\u2068${name.length}\u2069 / $PLAQUE_MOST", size = 15.sp, color = FadedInk)
+    Buttons(stringResource(R.string.save), { model.update { it.copy(plaque = name.trim()) }; model.sheet = null }, close)
+}
+
+private val guide = listOf(
+    R.string.guide_window to R.string.guide_window_text,
+    R.string.guide_book to R.string.guide_book_text,
+    R.string.guide_shelf to R.string.guide_shelf_text,
+    R.string.guide_notebook to R.string.guide_notebook_text,
+    R.string.guide_lamp to R.string.guide_lamp_text,
+    R.string.guide_watch to R.string.guide_watch_text,
+    R.string.guide_cigar to R.string.guide_cigar_text,
+    R.string.guide_plaque to R.string.guide_plaque_text,
+    R.string.guide_statue to R.string.guide_statue_text,
+    R.string.guide_reading to R.string.guide_reading_text,
+    R.string.guide_crow to R.string.guide_crow_text,
+)
+
+@Composable
+private fun GuideSheet(back: () -> Unit) {
+    Heading(stringResource(R.string.guide))
+    for ((name, text) in guide) {
+        Words(stringResource(name), Modifier.padding(top = 4.dp), size = 20.sp, bold = true)
+        Words(stringResource(text), Modifier.padding(bottom = 6.dp), size = 17.sp, color = FadedInk)
+    }
+    Spacer(Modifier.height(8.dp))
+    BrassButton(stringResource(R.string.back), onClick = back)
 }
 
 @Composable

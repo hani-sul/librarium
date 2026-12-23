@@ -40,7 +40,7 @@ class RoomTest {
     private fun shelve(n: Int) {
         runBlocking {
             for (i in 0 until n) {
-                val (t, c) = titles.getOrNull(i) ?: ("كتاب رقم ${i + 1}" to (i * 5 + i / 3) % 6)
+                val (t, c) = titles.getOrNull(i) ?: ("كتاب رقم ${i + 1}" to (i * 7 + i / 3) % 15)
                 app.db.dao.insert(Book("b$i", t, Format.PDF, c, i.toLong(), originalName = "$i.pdf", originalPath = "/storage/emulated/0/Download/$i.pdf", moved = true, sha256 = "", size = 0))
             }
         }
@@ -54,7 +54,8 @@ class RoomTest {
         }
     }
 
-    private fun page(n: Int) = rule.activity.getString(R.string.a11y_shelves, n, 3)
+    private fun part(shelf: Int, n: Int, of: Int) = rule.activity.getString(R.string.a11y_shelves, shelf, n, of)
+    private fun clock(h: Int, m: Int, s: Int = 0) { com.hanisul.librarium.room.RoomClock.now = { java.time.LocalTime.of(h, m, s) } }
 
     private fun shot(name: String) {
         settle()
@@ -71,6 +72,7 @@ class RoomTest {
     private fun book(name: String) = rule.onNodeWithContentDescription("كتاب: $name")
 
     @org.junit.Before fun reset() {
+        clock(10, 9, 36)
         rule.runOnUiThread { model().update { com.hanisul.librarium.data.Settings(hinted = true) } }
         settle()
     }
@@ -126,13 +128,16 @@ class RoomTest {
 
     @Test fun thirtyBooks() {
         shelve(30)
-        rule.onNodeWithContentDescription(page(1)).performTouchInput {
+        rule.onNodeWithContentDescription(part(2, 1, 3)).performTouchInput {
             down(centerLeft); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(width * .08f, 0f), 16) }
         }
         shot("sliding")
-        rule.onNodeWithContentDescription(page(1)).performTouchInput { up() }
+        rule.onNodeWithContentDescription(part(2, 1, 3)).performTouchInput { up() }
         settle()
-        rule.onNodeWithContentDescription(page(2)).assertExists()
+        // Only that shelf has moved.
+        rule.onNodeWithContentDescription(part(2, 2, 3)).assertExists()
+        rule.onNodeWithContentDescription(part(1, 1, 3)).assertExists()
+        rule.onNodeWithContentDescription(part(3, 1, 2)).assertExists()
         shot("page2")
         rule.onNodeWithContentDescription("النافذة: إضافة كتاب، بحث، ترتيب").performClick()
         settle()
@@ -142,11 +147,46 @@ class RoomTest {
         shot("search")
         rule.runOnUiThread { model().sheet = null; model().highlighted = "b27" }
         settle()
-        rule.onNodeWithContentDescription(page(3)).assertExists()
+        rule.onNodeWithContentDescription(part(2, 3, 3)).assertExists()
+        rule.onNodeWithContentDescription(part(1, 1, 3)).assertExists()
         shot("found")
-        rule.runOnUiThread { model().update { it.copy(sort = Sort.NAME) } }
+        rule.runOnUiThread { model().update { it.copy(sort = Sort.NAME) }; model().highlighted = null }
+        settle()
+        rule.runOnUiThread { model().highlighted = "b27" }
         settle()
         book("كتاب رقم 28").performClick()
         settle()
+    }
+
+    @Test fun hours() {
+        shelve(15)
+        rule.runOnUiThread { model().update { it.copy(plaque = "مكتبة هاني") } }
+        for ((name, h) in listOf("dusk" to 18, "midnight" to 23)) {
+            clock(h, 0, 20)
+            rule.mainClock.advanceTimeBy(21_000)
+            shot(name)
+        }
+        rule.onNodeWithContentDescription("المصباح: الوضع الليلي").performClick()
+        shot("midnight_dark")
+        rule.onNodeWithContentDescription("النافذة: إضافة كتاب، بحث، ترتيب").performClick()
+        shot("midnight_window")
+    }
+
+    @Test fun plaqueCigarAndGuide() {
+        shelve(3)
+        rule.onNodeWithContentDescription("اللوح النحاسي فوق المكتبة").performTouchInput { longClick() }
+        settle()
+        rule.onNodeWithContentDescription("اكتب اسمًا يُنقش على اللوح").performTextInput("The Quiet Library of Captain Nemo and Friends")
+        shot("naming")
+        rule.onNodeWithText("حفظ").performClick()
+        shot("plaque")
+        org.junit.Assert.assertEquals(28, model().settings.value.plaque.length)
+        rule.onNodeWithContentDescription("السيجار: إرجاع كل الكتب").performClick()
+        shot("cigar")
+        rule.onNodeWithText("إلغاء").performClick()
+        settle()
+        org.junit.Assert.assertEquals(3, model().books.value!!.size)
+        rule.runOnUiThread { model().sheet = Sheet.Guide }
+        shot("guide")
     }
 }

@@ -108,7 +108,7 @@ class Backup(private val vault: Vault, private val dao: LibraryDao) {
         val path = text("originalPath")?.takeIf { it.startsWith("/storage/") && ".." !in it.split('/') }
         return Book(
             id = j.getString("id"), title = j.getString("title"), format = Format.valueOf(j.getString("format")),
-            cover = j.getInt("cover").coerceIn(0, 5), addedAt = j.getLong("addedAt"),
+            cover = j.getInt("cover").coerceIn(0, COVERS - 1), addedAt = j.getLong("addedAt"),
             lastReadAt = if (j.isNull("lastReadAt")) null else j.getLong("lastReadAt"), position = text("position"),
             language = text("language"), originalName = name, originalPath = path, originalUri = text("originalUri"),
             originalModified = j.getLong("originalModified"), moved = j.getBoolean("moved"),

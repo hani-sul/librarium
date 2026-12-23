@@ -1,0 +1,59 @@
+<canvas id=c></canvas><script>
+// room area x 770..1090, y 1700..1950 at 6x
+const Z=6,X0=770,Y0=1700,W=320,H=250; c.width=W*Z;c.height=H*Z; c.style.width=W*Z+'px';document.body.style.margin=0;
+const g=c.getContext('2d'); g.scale(Z,Z); g.translate(-X0,-Y0);
+let seed=5; const R=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const cx=924, tp=1764, bot=1896;
+function bez(p,t){const u=1-t;return[0,1].map(i=>u*u*u*p[0][i]+3*u*u*t*p[1][i]+3*u*t*t*p[2][i]+t*t*t*p[3][i])}
+const prof=[];for(let i=0;i<=60;i++)prof.push(bez([[15,1764],[46,1764],[90,1780],[110,1820]],i/60));for(let i=1;i<=60;i++)prof.push(bez([[110,1820],[122,1846],[125,1874],[138,1896]],i/60));
+const rad=y=>{for(let i=1;i<prof.length;i++)if(prof[i][1]>=y){const a=prof[i-1],b=prof[i];const k=(y-a[1])/((b[1]-a[1])||1);return a[0]+(b[0]-a[0])*k}return 138};
+const fs=[-1,-.93,-.71,-.38,0,.38,.71,.93,1];
+const sag=f=>9*(1-f*f), topsag=f=>3*(1-f*f);
+const pt=(f,v)=>{const y=tp+(bot-tp)*v;return[cx+f*rad(y),y+sag(f)*v*v+topsag(f)*(1-v)]};
+const scal=[];// bottom edge
+for(let k=0;k<fs.length-1;k++){const n=16;for(let i=0;i<=n;i++){const t=i/n,f=fs[k]+(fs[k+1]-fs[k])*t;const p=pt(f,1);const w=fs[k+1]-fs[k];p[1]+=Math.sin(Math.PI*t)*Math.min(11,w*34);scal.push(p)}}
+function outline(){const p=new Path2D();for(let i=0;i<=80;i++){const q=pt(-1,i/80);i?p.lineTo(...q):p.moveTo(...q)}scal.forEach(q=>p.lineTo(...q));for(let i=80;i>=0;i--)p.lineTo(...pt(1,i/80));for(let i=0;i<=20;i++)p.lineTo(...pt(1-i/10,0));p.closePath();return p}
+const O=outline();
+// --- arm: bronze scroll from behind the shade over to its crown
+function tube(pts,w0,w1){for(const[l,col]of[[1,'#1c1006'],[.82,'#4a3214'],[.6,'#7a5a26'],[.34,'#b08a42'],[.13,'#ecd08a']]){g.strokeStyle=col;g.lineCap='round';for(let i=1;i<pts.length;i++){const t=i/pts.length;g.lineWidth=(w0+(w1-w0)*t)*l;g.beginPath();const o=(1-l)*w0*.2;g.moveTo(pts[i-1][0]-o,pts[i-1][1]-o);g.lineTo(pts[i][0]-o,pts[i][1]-o);g.stroke()}}}
+const B=(p,n=50)=>Array.from({length:n+1},(_,i)=>bez(p,i/n));
+tube([...B([[1006,1830],[1030,1792],[1024,1741],[978,1734]]),...B([[978,1734],[950,1729],[924,1733],[924,1752]])],8.5,5.6);
+tube(B([[1021,1782],[1035,1776],[1042,1762],[1032,1756]]).concat(B([[1032,1756],[1024,1752],[1019,1761],[1026,1764]])),4.4,2.2);
+tube(B([[985,1735],[1000,1727],[1012,1730],[1010,1740]]).concat(B([[1010,1740],[1007,1747],[999,1744],[1002,1739]])),3.8,2);
+// --- fringe behind the braid
+const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+for(let k=0;k<scal.length-1;k++){const[a,b]=[scal[k],scal[k+1]],n=Math.max(1,Math.round(Math.abs(b[0]-a[0])/.55));for(let i=0;i<n;i++){const t=i/n,x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t;const f=Math.abs(x-cx)/138,len=17+R()*2.2;const base=mix([214,150,74],[92,34,20],Math.min(1,f*.75+.12+R()*.3));const gr=g.createLinearGradient(0,y,0,y+len);gr.addColorStop(0,`rgb(${mix(base,[250,205,120],.25*(1-f))})`);gr.addColorStop(1,`rgb(${mix(base,[38,12,6],.5)})`);g.strokeStyle=gr;g.lineWidth=.62;g.beginPath();g.moveTo(x,y-1);g.quadraticCurveTo(x+(R()-.5)*.8,y+len*.6,x+(R()-.5)*1.3,y+len);g.stroke()}}
+// --- silk
+g.save();g.clip(O);
+let gr=g.createRadialGradient(cx+2,1868,6,cx,1858,150);[[0,'#fff3cf'],[.16,'#ffe2a2'],[.38,'#efb863'],[.62,'#c5803a'],[.85,'#84481f'],[1,'#532a13']].forEach(s=>gr.addColorStop(...s));g.fillStyle=gr;g.fillRect(X0,Y0,W,H);
+gr=g.createLinearGradient(0,tp,0,bot);gr.addColorStop(0,'rgba(50,18,6,.72)');gr.addColorStop(.34,'rgba(70,28,10,.28)');gr.addColorStop(.7,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(70,24,6,.12)');g.fillStyle=gr;g.fillRect(X0,Y0,W,H);
+// gores: each panel puffs between its ribs
+for(let k=0;k<fs.length-1;k++){for(let i=0;i<24;i++){const a=fs[k]+(fs[k+1]-fs[k])*i/24,b=fs[k]+(fs[k+1]-fs[k])*(i+1.15)/24,t=(i+.5)/24;const d=Math.pow(Math.abs(t-.5)*2,3)*.42;g.fillStyle=`rgba(52,18,4,${d})`;g.beginPath();for(let v=0;v<=1.001;v+=.05)v?g.lineTo(...pt(a,v)):g.moveTo(...pt(a,v));let q=pt(b,1);g.lineTo(pt(a,1)[0],pt(a,1)[1]+14);g.lineTo(q[0],q[1]+14);for(let v=1;v>=-.001;v-=.05)g.lineTo(...pt(b,Math.max(0,v)));g.fill()}}
+// silk threads
+for(let i=0;i<900;i++){const f=-1+2*R(),v=R()*.9,l=.05+R()*.2;g.strokeStyle=R()<.5?`rgba(255,238,190,${.05+R()*.09})`:`rgba(80,30,6,${.05+R()*.09})`;g.lineWidth=.25+R()*.25;g.beginPath();g.moveTo(...pt(f,v));g.lineTo(...pt(f,v+l/2));g.lineTo(...pt(f,Math.min(1.08,v+l)));g.stroke()}
+// embroidery: a flower spray in every panel, drawn in panel coordinates (s across -1..1, v down)
+function spray(k){const m=(fs[k]+fs[k+1])/2,h=(fs[k+1]-fs[k])/2;const P=(s,v)=>pt(m+s*h*.8,v);const line=(q,w,col)=>{g.strokeStyle=col;g.lineWidth=w;g.lineCap='round';g.beginPath();q.forEach((a,i)=>i?g.lineTo(...P(...a)):g.moveTo(...P(...a)));g.stroke()};
+const both=(q,w)=>{g.save();g.translate(.35,.45);line(q,w,'rgba(60,20,4,.38)');g.restore();line(q,w,'#b0733a');g.save();g.translate(-.15,-.2);line(q,w*.42,'#f3cf86');g.restore()};
+both(B([[0,.97],[-.15,.8],[.18,.66],[0,.5]]),.95);
+for(const[s,v,d]of[[0,.9,-1],[0,.86,1],[.05,.74,1],[-.02,.72,-1],[.06,.6,-1],[.04,.58,1]]){both(B([[s,v],[s+.25*d,v-.01],[s+.52*d,v-.06],[s+.5*d,v-.12]],14),.8);both(B([[s+.5*d,v-.12],[s+.42*d,v-.16],[s+.26*d,v-.12],[s+.36*d,v-.085]],12),.65)}
+const fl=(s,v,r,n)=>{for(let i=0;i<n;i++){const a=i/n*2*Math.PI-Math.PI/2;const q=[];for(let j=0;j<=16;j++){const t=j/16*2*Math.PI;const rr=r*(.56+.5*Math.cos(t)),ss=r*.26*Math.sin(t);q.push([s+(rr*Math.cos(a)-ss*Math.sin(a))/(h*rad(tp+(bot-tp)*v)*.8),v+(rr*Math.sin(a)+ss*Math.cos(a))/(bot-tp)])}
+g.fillStyle='rgba(150,66,30,.34)';g.beginPath();q.forEach((a,i)=>i?g.lineTo(...P(...a)):g.moveTo(...P(...a)));g.fill();both(q,.45)}const z=P(s,v);g.fillStyle='#ffe3a0';g.beginPath();g.arc(z[0],z[1],r*.2,0,7);g.fill()};
+fl(0,.44,7.6,8);fl(-.02,.8,4.6,6);}
+for(let k=1;k<fs.length-2;k++)spray(k);
+gr=g.createRadialGradient(cx,1880,2,cx,1876,62);gr.addColorStop(0,'rgba(255,244,205,.6)');gr.addColorStop(1,'rgba(255,220,140,0)');g.fillStyle=gr;g.fillRect(X0,Y0,W,H);
+g.restore();
+// --- braid
+function braid(q,w){g.lineJoin='round';const st=(l,col,o)=>{g.save();g.translate(o,o);g.strokeStyle=col;g.lineWidth=l;g.lineCap='round';g.beginPath();q.forEach((a,i)=>i?g.lineTo(...a):g.moveTo(...a));g.stroke();g.restore()};st(w*1.25,'rgba(28,10,2,.75)',.35);st(w,'#6d4517',0);
+let d=0,nx=0;for(let i=1;i<q.length;i++){const a=q[i-1],b=q[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]);while(nx<=d+L){const t=(nx-d)/L,x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t,an=Math.atan2(b[1]-a[1],b[0]-a[0]);const e=1-.45*Math.abs(x-cx)/138;g.save();g.translate(x,y);g.rotate(an+.75);const z=g.createLinearGradient(0,-w*.5,0,w*.5);z.addColorStop(0,`rgb(${mix([60,34,10],[246,214,138],e)})`);z.addColorStop(.6,`rgb(${mix([40,20,6],[176,122,50],e)})`);z.addColorStop(1,'#4a2a0c');g.fillStyle=z;g.beginPath();g.ellipse(0,0,w*.24,w*.6,0,0,7);g.fill();g.restore();nx+=w*.5}d+=L}}
+for(const f of fs.slice(1,-1))braid(Array.from({length:60},(_,i)=>pt(f,i/59)),1.9);
+braid(Array.from({length:60},(_,i)=>pt(-1,i/59)).concat(scal,Array.from({length:60},(_,i)=>pt(1,1-i/59))),3.1);
+// beads at each scallop's meeting point
+fs.forEach((f,i)=>{const p=pt(f,1);const bead=(x,y,r,a,b)=>{const z=g.createRadialGradient(x-r*.35,y-r*.4,r*.1,x,y,r);z.addColorStop(0,a);z.addColorStop(1,b);g.fillStyle=z;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+if(i==0||i==fs.length-1)return;
+for(let j=0;j<26;j++){const x=p[0]+(j-12.5)*.17;g.strokeStyle=R()<.4?'#c98c46':'#7a2f1c';g.lineWidth=.42;g.beginPath();g.moveTo(p[0]+(j-12.5)*.09,p[1]+7);g.lineTo(x+(R()-.5)*.4,p[1]+25+R()*2);g.stroke()}
+bead(p[0],p[1]+3.4,2.5,'#fbe3a4','#7a4c18');bead(p[0],p[1]+7.4,1.9,'#e58a5a','#571a0c')});
+// crown and finial
+const cap=(y,w,h)=>{const z=g.createLinearGradient(cx-w,0,cx+w,0);[[0,'#2a1808'],[.25,'#8d6a30'],[.42,'#f0d592'],[.6,'#9c7434'],[1,'#22130a']].forEach(s=>z.addColorStop(...s));g.fillStyle=z;g.beginPath();g.ellipse(cx,y,w,h,0,0,7);g.fill()};
+cap(1766,17.5,4.2);cap(1762,13,4);cap(1757,7,4);cap(1752,4.6,4.2);
+window.outlinePts=(()=>{const q=[];for(let i=0;i<=80;i+=8)q.push(pt(-1,i/80));return q})();
+</script>

@@ -1,6 +1,7 @@
 package com.hanisul.librarium
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -47,6 +48,11 @@ class MainActivity : FragmentActivity() {
     private val backupTo = registerForActivityResult(CreateDocument("application/zip")) { model.saveBackup(it) }
     private val backupFrom = registerForActivityResult(OpenDocument()) { model.restoreBackup(it) }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        Language.configuration(base)?.let(::applyOverrideConfiguration)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The system may bring back an EPUB page it saved; it can't live without its book, and ReaderScreen makes a new one.
         if (savedInstanceState != null) supportFragmentManager.fragmentFactory = EpubNavigatorFragment.createDummyFactory()
@@ -57,11 +63,14 @@ class MainActivity : FragmentActivity() {
         val clear = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        // The window takes its direction from the phone's language, not from the one chosen here.
+        window.decorView.layoutDirection = android.text.TextUtils.getLayoutDirectionFromLocale(resources.configuration.locales[0])
         val doors = Doors(
             pick = ::pick,
             askAccess = ::askAccess,
             saveBackup = { if (model.books.value.isNullOrEmpty()) model.sheet = Sheet.Message(listOf(Note.Text(R.string.backup_empty))) else backupTo.launch("Librarium.zip") },
             restoreBackup = { backupFrom.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+            language = { Language.choose(this, it) },
             link = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } },
         )
         setContent {

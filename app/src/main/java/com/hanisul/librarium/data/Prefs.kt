@@ -16,6 +16,8 @@ data class Settings(
     val night: Boolean = false,
     val sort: Sort = Sort.ADDED,
     val hinted: Boolean = false,
+    /** The library's name, engraved on the brass plaque. */
+    val plaque: String = "",
 )
 
 private val Context.store by preferencesDataStore("settings")
@@ -26,6 +28,7 @@ class Prefs(private val context: Context) {
     private val night = booleanPreferencesKey("night")
     private val sort = stringPreferencesKey("sort")
     private val hinted = booleanPreferencesKey("hinted")
+    private val plaque = stringPreferencesKey("plaque")
 
     val settings = context.store.data.map { p ->
         Settings(
@@ -34,6 +37,7 @@ class Prefs(private val context: Context) {
             night = p[night] ?: false,
             sort = Sort.entries.find { it.name == p[sort] } ?: Sort.ADDED,
             hinted = p[hinted] ?: false,
+            plaque = p[plaque].orEmpty(),
         )
     }
 
@@ -44,6 +48,7 @@ class Prefs(private val context: Context) {
             it[night] = s.night
             it[sort] = s.sort.name
             it[hinted] = s.hinted
+            it[plaque] = s.plaque
         }
     }
 }

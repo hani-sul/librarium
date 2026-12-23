@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -106,11 +107,10 @@ private val nightInk = ColorFilter.colorMatrix(
 )
 
 @Composable
-fun PdfReader(pages: PdfPages, book: Book, rtl: Boolean, night: Boolean, place: Place, save: (String) -> Unit, onCenterTap: () -> Unit) {
+fun PdfReader(pages: PdfPages, book: Book, rtl: Boolean, night: Boolean, size: Float, place: Place, save: (String) -> Unit, onCenterTap: () -> Unit) {
     val start = (book.position?.toIntOrNull() ?: 0).coerceIn(0, pages.count - 1)
     val pager = rememberPagerState(start) { pages.count }
     val scope = rememberCoroutineScope()
-    var zoomedIn by remember { mutableStateOf(false) }
     LaunchedEffect(pager) {
         place.jump = { p -> scope.launch { pager.scrollToPage((p * (pages.count - 1)).roundToInt()) } }
         snapshotFlow { pager.settledPage }.collect {
@@ -119,22 +119,23 @@ fun PdfReader(pages: PdfPages, book: Book, rtl: Boolean, night: Boolean, place: 
         }
     }
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomedIn, beyondViewportPageCount = 1, key = { it }) { i ->
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { i ->
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                PdfPage(pages, i, pager.settledPage == i, night, { if (pager.settledPage == i) zoomedIn = it }, onCenterTap)
+                PdfPage(pages, i, pager.settledPage == i, rtl, night, size, onCenterTap)
             }
         }
     }
 }
 
+/** [size] is the reading size from the settings: the page rests at that zoom, and a finger can pull it about or, from its edge, turn it. */
 @Composable
-private fun PdfPage(pages: PdfPages, i: Int, current: Boolean, night: Boolean, onZoomed: (Boolean) -> Unit, onCenterTap: () -> Unit) =
+private fun PdfPage(pages: PdfPages, i: Int, current: Boolean, rtl: Boolean, night: Boolean, size: Float, onCenterTap: () -> Unit) =
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), Alignment.Center) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         var shape by remember { mutableFloatStateOf(0f) }
         var image by remember { mutableStateOf<ImageBitmap?>(null) }
-        var scale by remember { mutableFloatStateOf(1f) }
+        var scale by remember { mutableFloatStateOf(size) }
         var pan by remember { mutableStateOf(Offset.Zero) }
         val scope = rememberCoroutineScope()
         // Page size on screen before zooming.
@@ -142,44 +143,54 @@ private fun PdfPage(pages: PdfPages, i: Int, current: Boolean, night: Boolean, o
         val pageH = pageW * shape
 
         fun move(newScale: Float, newPan: Offset) {
-            scale = newScale.coerceIn(1f, 6f)
+            scale = newScale.coerceIn(minOf(size, 1f), 6f)
             val mx = ((pageW * scale - w) / 2).coerceAtLeast(0f)
             val my = ((pageH * scale - h) / 2).coerceAtLeast(0f)
             pan = Offset(newPan.x.coerceIn(-mx, mx), newPan.y.coerceIn(-my, my))
         }
 
+        /** Where reading a page begins: its top, on the side its lines start from. */
+        fun home() = move(size, Offset(if (rtl) -1e6f else 1e6f, 1e6f))
+
         LaunchedEffect(i) { shape = pages.shape(i) }
-        LaunchedEffect(shape, w, h) { if (shape > 0f) image = pages.render(i, pageW.roundToInt()) }
+        LaunchedEffect(shape, w, h) { if (shape > 0f) { home(); image = pages.render(i, (pageW * scale).roundToInt()) } }
         // Once the fingers rest, draw again at the new size so the letters are sharp.
         LaunchedEffect(scale, shape) {
             if (shape == 0f || image == null) return@LaunchedEffect
             delay(220)
             pages.render(i, (pageW * scale).roundToInt())?.let { image = it }
         }
-        LaunchedEffect(scale > 1.01f, current) { if (current) onZoomed(scale > 1.01f) }
-        LaunchedEffect(current) { if (!current) move(1f, Offset.Zero) }
+        LaunchedEffect(current) { if (!current && shape > 0f) home() }
+        // A new size keeps the middle of the screen where it is.
+        LaunchedEffect(size) { if (shape > 0f) { if (current) move(size, pan * (size / scale)) else home() } }
 
         val description = stringResource(R.string.page_of, i + 1, pages.count)
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(shape, w, h) {
+                .pointerInput(shape, w, h, size) {
                     detectTapGestures(
                         onDoubleTap = { at ->
                             scope.launch {
                                 val from = scale
                                 val fromPan = pan
-                                val to = if (from > 1.01f) 1f else 2.5f
+                                val to = if (from > size * 1.01f) size else maxOf(2.5f, size * 1.6f)
                                 // Keeps the tapped spot under the finger.
-                                val toPan = if (to == 1f) Offset.Zero else (at - Offset(w / 2, h / 2)) * (1 - to)
+                                val c = at - Offset(w / 2, h / 2)
+                                val toPan = c - (c - fromPan) * (to / from)
                                 Animatable(0f).animateTo(1f, tween(260)) { move(from + (to - from) * value, fromPan + (toPan - fromPan) * value) }
                             }
                         },
                         onTap = { if (it.x in w * .25f..w * .75f && it.y in h * .2f..h * .8f) onCenterTap() },
                     )
                 }
-                .pointerInput(shape, w, h) {
-                    zoomAndPan({ scale > 1.01f }) { centroid, drag, zoom ->
-                        val s = (scale * zoom).coerceIn(1f, 6f)
+                .pointerInput(shape, w, h, size) {
+                    // From the page's edge, a pull outward belongs to the pager.
+                    zoomAndPan({ drag ->
+                        val mx = ((pageW * scale - w) / 2).coerceAtLeast(0f)
+                        val my = ((pageH * scale - h) / 2).coerceAtLeast(0f)
+                        if (abs(drag.x) > abs(drag.y)) if (drag.x > 0) pan.x < mx - 1 else pan.x > -mx + 1 else my > 0f
+                    }) { centroid, drag, zoom ->
+                        val s = (scale * zoom).coerceIn(minOf(size, 1f), 6f)
                         val c = centroid - Offset(w / 2, h / 2)
                         move(s, c - (c - pan) * (s / scale) + drag)
                     }
@@ -196,17 +207,22 @@ private fun PdfPage(pages: PdfPages, i: Int, current: Boolean, night: Boolean, o
         }
     }
 
-/** Two fingers always zoom; one finger pans only when already zoomed, so paging still works. */
-private suspend fun PointerInputScope.zoomAndPan(zoomed: () -> Boolean, onMove: (centroid: Offset, pan: Offset, zoom: Float) -> Unit) = awaitEachGesture {
+/** Two fingers always zoom; one finger pans while [canPan] in the direction it first took, and otherwise turns the page. */
+private suspend fun PointerInputScope.zoomAndPan(canPan: (Offset) -> Boolean, onMove: (centroid: Offset, pan: Offset, zoom: Float) -> Unit) = awaitEachGesture {
     awaitFirstDown(requireUnconsumed = false)
     var moved = Offset.Zero
+    // Null until the finger has gone far enough to tell.
+    var mine: Boolean? = null
     do {
         val event = awaitPointerEvent()
         val fingers = event.changes.count { it.pressed }
-        if (fingers >= 2 || (zoomed() && fingers == 1)) {
+        if (fingers >= 2) mine = true
+        if (fingers >= 1 && mine != false) {
             val pan = event.calculatePan()
             moved += pan
-            if (fingers >= 2 || moved.getDistance() > viewConfiguration.touchSlop) {
+            // Decided a little before the pager would.
+            if (mine == null && moved.getDistance() > viewConfiguration.touchSlop * .8f) mine = canPan(moved)
+            if (mine == true) {
                 onMove(event.calculateCentroid(), pan, event.calculateZoom())
                 event.changes.forEach { if (it.positionChanged()) it.consume() }
             }

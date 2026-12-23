@@ -4,7 +4,18 @@ import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
 
-const val PER_PAGE = 12
+/** Four shelves of three. Every shelf slides on its own, so a book has a shelf and a place in that shelf's run of threes. */
+const val SHELVES = 4
+const val PER_SHELF = 3
+const val PER_PAGE = SHELVES * PER_SHELF
+fun shelfOf(index: Int) = index % PER_PAGE / PER_SHELF
+fun pageOf(index: Int) = index / PER_PAGE
+
+/** How many threes the shelf holds; an empty shelf still has one. */
+fun pagesOn(shelf: Int, books: Int): Int = ((books - shelf * PER_SHELF + PER_PAGE - 1) / PER_PAGE).coerceAtLeast(1)
+
+/** Number of cover designs. */
+const val COVERS = 15
 
 fun List<Book>.sortedFor(sort: Sort): List<Book> = when (sort) {
     Sort.ADDED -> sortedBy { it.addedAt }
@@ -22,7 +33,7 @@ fun pickCover(shelved: List<Book>, index: Int): Int {
         // Diagonals and the previous row's end matter less, but variety looks better.
     ).toSet()
     val recent = (1..5).mapNotNull { shelved.getOrNull(index - it)?.cover }
-    return (0..5).filter { it !in near }.ifEmpty { (0..5).toList() }
+    return (0 until COVERS).filter { it !in near }
         .minBy { c -> recent.count { it == c } * 100 + shelved.count { it.cover == c } * 10 + c }
 }
 

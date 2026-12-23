@@ -2,7 +2,12 @@ package com.hanisul.librarium
 
 import com.hanisul.librarium.data.Book
 import com.hanisul.librarium.data.Format
+import com.hanisul.librarium.data.COVERS
 import com.hanisul.librarium.data.PER_PAGE
+import com.hanisul.librarium.data.SHELVES
+import com.hanisul.librarium.data.pageOf
+import com.hanisul.librarium.data.pagesOn
+import com.hanisul.librarium.data.shelfOf
 import com.hanisul.librarium.data.PdfTitle
 import com.hanisul.librarium.data.Sort
 import com.hanisul.librarium.data.fold
@@ -51,7 +56,7 @@ class ShelvingTest {
             if (i % 3 != 0) assertNotEquals(shelf[i].cover, shelf[i - 1].cover)
             if (i % PER_PAGE >= 3) assertNotEquals(shelf[i].cover, shelf[i - 3].cover)
         }
-        assertEquals(6, shelf.map { it.cover }.toSet().size)
+        assertEquals(COVERS, shelf.map { it.cover }.toSet().size)
     }
 
     @Test fun orders() {
@@ -89,5 +94,14 @@ class ShelvingTest {
     @Test fun direction() {
         assertTrue(isRtl("«كتاب»"))
         assertFalse(isRtl("12 Rules"))
+    }
+
+    @Test fun everyBookIsOnAPartOfItsShelf() {
+        for (n in 1..60) {
+            val used = (0 until n).groupBy(::shelfOf).mapValues { (_, books) -> books.maxOf(::pageOf) + 1 }
+            for (s in 0 until SHELVES) assertEquals("shelf $s of $n books", used[s] ?: 1, pagesOn(s, n))
+        }
+        assertEquals(COVERS, com.hanisul.librarium.room.coverImages.size)
+        assertEquals(COVERS, com.hanisul.librarium.room.coverNames.size)
     }
 }

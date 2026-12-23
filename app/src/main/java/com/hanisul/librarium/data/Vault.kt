@@ -20,7 +20,8 @@ data class Draft(
     val language: String?,
 )
 
-enum class Returned { TO_PLACE, ORIGINAL_KEPT, TO_DOWNLOADS }
+/** [PLACE_LOST]: its folder was gone and couldn't be made again, so the file went to Downloads. */
+enum class Returned { TO_PLACE, ORIGINAL_KEPT, TO_DOWNLOADS, PLACE_LOST }
 
 /**
  * The only code that moves, returns or removes book files.
@@ -87,14 +88,23 @@ class Vault(
     /** Puts the file back, then wipes the book. Throws and keeps the book if it could not be put back. */
     suspend fun remove(book: Book): Returned {
         val ours = file(book)
-        val result = when {
+        var result = when {
             book.moved && book.originalPath != null -> Returned.TO_PLACE
             originalStillThere(book) -> Returned.ORIGINAL_KEPT
             else -> Returned.TO_DOWNLOADS
         }
         if (result != Returned.ORIGINAL_KEPT) {
-            val folder = if (result == Returned.TO_PLACE) File(book.originalPath!!).parentFile!! else downloads()
-            val target = giveBack(book, ours, folder)
+            val target = if (result == Returned.TO_PLACE) {
+                // A folder deleted meanwhile is made again; if that can't be done, or nothing can be written there, Downloads takes the file.
+                val folder = File(book.originalPath!!).parentFile!!
+                try {
+                    giveBack(book, ours, folder)
+                } catch (e: IOException) {
+                    val other = downloads()
+                    if (other.absoluteFile == folder.absoluteFile) throw e
+                    giveBack(book, ours, other).also { result = Returned.PLACE_LOST }
+                }
+            } else giveBack(book, ours, downloads())
             onFileChanged(target.path)
         } else {
             dao.put(Job(book.id, JobState.RETURN_DONE, ""))

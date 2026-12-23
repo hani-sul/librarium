@@ -29,16 +29,20 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,6 +59,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -63,7 +68,9 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -87,18 +94,32 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import com.hanisul.librarium.AppModel
 import com.hanisul.librarium.R
 import com.hanisul.librarium.Sheet
 import com.hanisul.librarium.Sound
 import com.hanisul.librarium.data.Book
 import com.hanisul.librarium.data.PER_PAGE
+import com.hanisul.librarium.data.PER_SHELF
+import com.hanisul.librarium.data.SHELVES
 import com.hanisul.librarium.data.Settings
+import com.hanisul.librarium.data.pageOf
+import com.hanisul.librarium.data.pagesOn
+import com.hanisul.librarium.data.shelfOf
 import com.hanisul.librarium.fromWindow
 import com.hanisul.librarium.reader.pageColor
 import com.hanisul.librarium.ui.Amiri
 import com.hanisul.librarium.ui.WoodDark
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -106,10 +127,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private const val SHELF_LIGHT = .86f
 private const val DIM = .63f
@@ -139,27 +156,52 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
     val bookWidth = (g.BOOK_W * fit.scale).roundToInt()
     val pictures by produceState<RoomPictures?>(null, bookWidth) { value = withContext(Dispatchers.Default) { RoomPictures(context, art, bookWidth) } }
 
-    // --- Shelves ---
-    val pages = ((books.size + PER_PAGE - 1) / PER_PAGE).coerceAtLeast(1)
-    val lastPage by rememberUpdatedState(pages - 1)
-    var page by rememberSaveable { mutableIntStateOf(0) }
-    val position = remember { Animatable(page.toFloat()) }
-    LaunchedEffect(pages) { if (page > pages - 1) { page = pages - 1; position.animateTo(page.toFloat(), shelfSpring) } }
-    fun turnTo(target: Int, withSound: Boolean = true) {
-        val to = target.coerceIn(0, lastPage)
-        val moved = to != page
-        page = to
-        if (moved && withSound) {
-            sounds.play(Sound.SHELF)
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    // --- Shelves: each slides on its own ---
+    val count by rememberUpdatedState(books.size)
+    fun last(shelf: Int) = pagesOn(shelf, count) - 1
+    val pages = rememberSaveable(saver = listSaver({ it.toList() }, { it.toMutableStateList() })) { mutableStateListOf(0, 0, 0, 0) }
+    val slides = remember { List(SHELVES) { Animatable(pages[it].toFloat()) } }
+    val jolts = remember { List(SHELVES) { Animatable(0f) } }
+    val moves = remember { arrayOfNulls<Job>(SHELVES) }
+    fun turn(shelf: Int, target: Int) {
+        val to = target.coerceIn(0, last(shelf))
+        pages[shelf] = to
+        moves[shelf]?.cancel()
+        moves[shelf] = scope.launch {
+            val slide = slides[shelf]
+            val way = abs(slide.value - to)
+            if (way < .002f) { slide.snapTo(to.toFloat()); return@launch }
+            slide.animateTo(to.toFloat(), shelfSettle)
+            // Home against its frame: a knock, and the books rock once or twice.
+            val force = (way * 1.6f).coerceIn(.12f, 1f)
+            sounds.play(Sound.SHELF_STOP, force)
+            if (way > .3f) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            jolts[shelf].snapTo(force)
+            jolts[shelf].animateTo(0f, tween(700, easing = LinearEasing))
         }
-        scope.launch { position.animateTo(to.toFloat(), shelfSpring) }
+    }
+    LaunchedEffect(books.size) { for (s in 0 until SHELVES) if (pages[s] > last(s)) turn(s, last(s)) }
+    // Wood rubs on wood for exactly as long as a shelf travels, louder the faster it goes.
+    val travelling by remember { derivedStateOf { slides.any { it.isRunning } } }
+    LaunchedEffect(travelling) {
+        if (!travelling) return@LaunchedEffect
+        val rub = sounds.loop(Sound.SHELF_MOVE)
+        try {
+            var loud = 0f
+            while (true) {
+                withFrameNanos { }
+                val speed = slides.maxOf { abs(it.velocity) }
+                loud += ((speed / 1.1f).coerceIn(0f, 1f).pow(.55f) - loud) * .22f
+                rub.set(loud, .82f + .3f * (speed / 2f).coerceAtMost(1f))
+            }
+        } finally { rub.stop() }
     }
 
     val textures = remember(bookWidth) { mutableStateMapOf<String, ImageBitmap>() }
     fun texture(book: Book) = "${book.id}|${book.cover}|${book.title}"
-    LaunchedEffect(books, page, bookWidth) {
-        val near = books.withIndex().filter { abs(it.index / PER_PAGE - page) <= 1 }.sortedBy { abs(it.index / PER_PAGE - page) }.map { it.value }
+    fun away(index: Int) = abs(pageOf(index) - pages[shelfOf(index)])
+    LaunchedEffect(books, pages.toList(), bookWidth) {
+        val near = books.withIndex().filter { away(it.index) <= 1 }.sortedBy { away(it.index) }.map { it.value }
         val keep = near.map(::texture).toSet()
         coroutineScope {
             for (book in near) if (texture(book) !in textures) launch {
@@ -170,23 +212,25 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
     }
     // The room is first shown with its books already on the shelves.
     var revealed by remember { mutableStateOf(false) }
-    if (!revealed && loaded && pictures != null && books.drop(page * PER_PAGE).take(PER_PAGE).all { texture(it) in textures }) SideEffect { revealed = true }
+    if (!revealed && loaded && pictures != null && books.filterIndexed { i, _ -> away(i) == 0 }.all { texture(it) in textures }) SideEffect { revealed = true }
 
     // Newly added books drop into place, one after another.
     val drops = remember { mutableStateMapOf<String, Animatable<Float, AnimationVector1D>>() }
     LaunchedEffect(model.dropping.toList(), books, model.sheet) {
         val waiting = model.dropping.toList()
         if (waiting.isEmpty() || model.sheet != null || !books.map { it.id }.containsAll(waiting)) return@LaunchedEffect
-        val first = books.indexOfFirst { it.id in waiting } / PER_PAGE
-        if (first != page) { turnTo(first); delay(450) }
-        val seen = books.drop(first * PER_PAGE).take(PER_PAGE).map(::texture)
-        snapshotFlow { textures.keys.containsAll(seen) }.first { it }
+        // Every shelf that gets a book first slides to where the book goes.
+        val targets = books.indices.filter { books[it].id in waiting }.groupBy(::shelfOf).mapValues { pageOf(it.value.first()) }.filter { (s, p) -> pages[s] != p }
+        targets.forEach { (s, p) -> turn(s, p) }
+        if (targets.isNotEmpty()) delay(900)
         coroutineScope {
             books.filter { it.id in waiting }.forEachIndexed { i, book ->
                 val fall = Animatable(1f)
                 drops[book.id] = fall
                 launch {
                     delay(i.coerceAtMost(11) * 110L)
+                    // Falls once it is painted; books on a hidden part of a shelf aren't waited for.
+                    if (away(books.indexOf(book)) == 0) snapshotFlow { texture(book) in textures }.first { it }
                     fall.animateTo(0f, spring(dampingRatio = .62f, stiffness = 130f))
                 }
             }
@@ -200,7 +244,7 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
         val i = books.indexOfFirst { it.id == model.highlighted }
         if (i >= 0) {
             glow.snapTo(0f)
-            if (i / PER_PAGE != page) { turnTo(i / PER_PAGE); delay(350) }
+            if (away(i) != 0) { turn(shelfOf(i), pageOf(i)); delay(700) }
             glow.animateTo(1f, tween(600))
         }
     }
@@ -250,6 +294,30 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
 
     // --- Things in the room ---
     val night by animateFloatAsState(if (settings.night) 1f else 0f, tween(1100), label = "night")
+    // Moving things rest while the room can't be seen.
+    val alive = !covered && LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    var sky by remember { mutableStateOf(Sky(RoomClock.now())) }
+    var time by remember { mutableStateOf(RoomClock.now()) }
+    var drift by remember { mutableFloatStateOf(40f) }
+    LaunchedEffect(alive) {
+        while (alive) {
+            sky = Sky(RoomClock.now())
+            repeat(20) { time = RoomClock.now(); delay(1000 - time.nano / 1_000_000L) }
+        }
+    }
+    LaunchedEffect(alive) { while (alive) { delay(100); drift += .1f } }
+    // Old electricity: the lamp blinks twice, once in every round.
+    val flicker = remember { Animatable(0f) }
+    val lit by rememberUpdatedState(!settings.night)
+    LaunchedEffect(alive) {
+        while (alive) {
+            delay(((FLICKER_AT - RoomClock.intoRound()).mod(RoomClock.ROUND) * 1000).toLong() + 1)
+            if (lit) for ((to, ms) in FLICKER) flicker.animateTo(to, tween(ms, easing = LinearEasing))
+            delay(2000)
+        }
+    }
+    val puff = remember { puff() }
+    val burning = remember { Animatable(1f) }
     val sheet = model.sheet
     val windowOpen = remember { Animatable(0f) }
     val keepOpen = sheet.fromWindow || (sheet as? Sheet.Busy)?.text == R.string.busy_reading
@@ -259,7 +327,24 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
     }
     val gear = remember { Animatable(0f) }
     val shake = remember { Animatable(0f) }
-    val watchOpen by animateFloatAsState(if (sheet is Sheet.Watch) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "watch")
+    val crow = remember { Crow() }
+    val opened by rememberUpdatedState(keepOpen || windowPressed)
+    LaunchedEffect(alive) {
+        while (alive) {
+            if (!opened) crow.visit(sounds) { snapshotFlow { opened }.first { it } }
+            delay(1000)
+        }
+    }
+    // The watch comes to the eye with its ticking in the ear, which fades as it arrives.
+    val watch = remember { Animatable(0f) }
+    LaunchedEffect(sheet is Sheet.Watch) {
+        if (sheet !is Sheet.Watch) { watch.animateTo(0f, tween(420, easing = FastOutSlowInEasing)); return@LaunchedEffect }
+        val ticking = sounds.loop(Sound.TICK, .5f)
+        try {
+            watch.animateTo(1f, tween(1500, easing = FastOutSlowInEasing)) { ticking.set((.5f + value).coerceAtMost(1f) * ((1 - value) / .3f).coerceIn(0f, 1f)) }
+        } finally { ticking.stop() }
+    }
+    val watchOpen = watch.value
     val hintWindow = remember { Animatable(0f) }
     val hintStatue = remember { Animatable(0f) }
     LaunchedEffect(model.ready, settings.hinted, revealed) {
@@ -302,13 +387,30 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
         }
     }
 
+    fun pressCigar() {
+        if (burning.value < 1f) return
+        sounds.play(Sound.ASH)
+        scope.launch {
+            // A last thick puff while it is pressed out.
+            burning.animateTo(1.8f, tween(350))
+            burning.animateTo(0f, tween(800))
+            model.sheet = Sheet.EmptyShelves
+            snapshotFlow { model.sheet }.first { it == null }
+            burning.animateTo(1f, tween(2500))
+        }
+    }
+    val face = fit.rect(g.plaqueFace)
+    val plaque by produceState<ImageBitmap?>(null, settings.plaque, face.width()) {
+        value = withContext(Dispatchers.Default) { art.plaque(settings.plaque, face.width().roundToInt(), face.height().roundToInt())?.asImageBitmap() }
+    }
+
     // --- Drawing ---
     val glassPath = remember { g.glassPath().asComposePath() }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Brush.verticalGradient(listOf(Color(0xFF2B160C), Color(0xFF3A1E10), Color(0xFF241209), WoodDark)))
     }
     val shown = pictures?.takeIf { revealed } ?: return
-    Canvas(
+    Box(
         Modifier.fillMaxSize().graphicsLayer {
             val z = zoom.value
             if (z > .02f && Build.VERSION.SDK_INT >= 31) {
@@ -317,24 +419,33 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
             }
         },
     ) {
-        translate(fit.dx, fit.dy) {
+        Canvas(Modifier.fillMaxSize()) { translate(fit.dx, fit.dy) {
             scale(fit.scale, Offset.Zero) {
                 drawImage(shown.room, dstSize = IntSize(g.WIDTH.toInt(), g.HEIGHT.toInt()), filterQuality = FilterQuality.Medium)
 
                 // Books slide between the back of the case and the decorative books in front.
-                val at = position.value
-                clipRect(g.bookcase.left, g.bookcase.top, g.bookcase.right, g.bookcase.bottom) {
-                    for (p in 0 until pages) {
-                        val shift = -(p - at) * g.PAGE_STEP
-                        if (abs(shift) >= g.PAGE_STEP) continue
-                        for (i in p * PER_PAGE until minOf((p + 1) * PER_PAGE, books.size)) {
-                            val book = books[i]
-                            if (book.id == zoomed?.id) continue
-                            val drop = drops[book.id]?.value
-                            if (drop == null && book.id in model.dropping) continue
-                            val image = textures[texture(book)] ?: continue
-                            val lit = if (book.id == model.highlighted) glow.value else 0f
-                            drawShelved(shown, image, g.slot(i % PER_PAGE), shift, drop ?: 0f, lit, fit.scale)
+                for (shelf in 0 until SHELVES) {
+                    val slide = slides[shelf]
+                    val at = slide.value
+                    val base = g.shelves[shelf].base
+                    // Tops lag behind a pushed shelf, then swing forward when it stops.
+                    val jolt = jolts[shelf].value
+                    val lean = (-slide.velocity * 2.4f).coerceIn(-5f, 5f) + 2.6f * jolt * jolt * sin(jolt * 19f)
+                    val shiver = if (slide.isRunning) .9f * sin(at * 150f) * (abs(slide.velocity)).coerceAtMost(1f) else 0f
+                    clipRect(g.bookcase.left, base - 325f, g.bookcase.right, base + 4f) {
+                        for (p in 0 until pagesOn(shelf, books.size)) {
+                            val shift = -(p - at) * g.PAGE_STEP
+                            if (at % 1f != 0f && p < pagesOn(shelf, books.size) - 1 && abs(shift - g.PAGE_STEP / 2) < g.PAGE_STEP) drawPost(g.shelves[shelf].centers[1] + shift - g.PAGE_STEP / 2, base - 300f, base)
+                            if (abs(shift) >= g.PAGE_STEP) continue
+                            for (i in p * PER_PAGE + shelf * PER_SHELF until minOf(p * PER_PAGE + (shelf + 1) * PER_SHELF, books.size)) {
+                                val book = books[i]
+                                if (book.id == zoomed?.id) continue
+                                val drop = drops[book.id]?.value
+                                if (drop == null && book.id in model.dropping) continue
+                                val image = textures[texture(book)] ?: continue
+                                val lit = if (book.id == model.highlighted) glow.value else 0f
+                                drawShelved(shown, image, g.slot(i % PER_PAGE), shift, shiver, lean, drop ?: 0f, lit, fit.scale)
+                            }
                         }
                     }
                 }
@@ -345,13 +456,20 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
                     translate(sin(s * 38f) * 3.2f * s, 0f) { rotate(sin(s * 38f) * .5f * s, Offset(782f, 2215f)) { drawPiece(shown.notebook) } }
                 }
                 if (gear.value != 0f) rotate(gear.value, Offset(g.GEAR_X, g.GEAR_Y)) { drawPiece(shown.gear) }
-                drawWindow(shown, glassPath, windowOpen.value)
-                drawNight(night)
+                plaque?.let { translate(g.plaqueFace.left, g.plaqueFace.top) { scale(1 / fit.scale, 1 / fit.scale, Offset.Zero) { drawImage(it) } } }
+                if (windowOpen.value <= 0f) drawGlass(sky, glassPath)
+                drawWindow(shown, sky, glassPath, windowOpen.value)
+                drawHour(sky, night)
+                drawNight(maxOf(night, flicker.value), sky)
                 drawGlow(Offset(187f, 310f), 260f, hintWindow.value * .75f)
                 drawGlow(Offset(972f, 320f), 230f, hintStatue.value * .6f)
-                drawGlow(Offset(187f, 320f), 420f, windowOpen.value * .30f)
+                drawGlow(Offset(187f, 320f), 420f, windowOpen.value * .30f * (1 - .85f * sky.night), sky.light)
             }
-        }
+        } }
+        // What never stops moving is drawn apart, so the whole room isn't painted again for it.
+        Ambient(fit, RectF(195f, 1975f, 375f, 2225f)) { drawSmoke(puff, drift, burning.value * (1 - .45f * night)) }
+        Ambient(fit, g.watch) { drawHands(Offset(g.watchDial.centerX(), g.watchDial.centerY() - 1f), g.watchDial.width() / 2 * .86f, g.watchDial.height() / 2 * .86f, g.WATCH_TURN, time, 1, 1 - .55f * night, bold = true) }
+        Ambient(fit, g.glass) { drawCrow(crow.near.value, crow.leaving, drift, sky, glassPath) }
     }
     Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black, alpha = maxOf(DIM * zoom.value, .55f * watchOpen)) }
 
@@ -362,61 +480,75 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
         Thing(fit.touch(g.window, min), stringResource(R.string.a11y_window), onClick = ::pressWindow)
         Thing(fit.touch(g.statue, min), stringResource(R.string.a11y_statue), onClick = ::pressStatue)
         Thing(fit.touch(g.lamp, min), stringResource(R.string.a11y_lamp), stringResource(if (settings.night) R.string.a11y_off else R.string.a11y_on)) {
-            sounds.play(Sound.LAMP)
+            sounds.play(if (settings.night) Sound.LAMP_ON else Sound.LAMP_OFF)
             model.update { it.copy(night = !it.night) }
         }
         Thing(fit.touch(g.notebook, min), stringResource(R.string.a11y_notebook), onClick = ::pressNotebook)
         Thing(fit.touch(g.watch, min), stringResource(R.string.a11y_watch)) { model.refreshDay(); model.sheet = Sheet.Watch }
 
-        val area = fit.rect(g.swipeArea)
-        var pull by remember { mutableStateOf(0f) }
-        var chase by remember { mutableStateOf<Job?>(null) }
+        Thing(fit.touch(g.cigar, min), stringResource(R.string.a11y_cigar), onClick = ::pressCigar)
+        val named = if (settings.plaque.isEmpty()) stringResource(R.string.a11y_plaque) else stringResource(R.string.a11y_plaque_named, settings.plaque)
+        Box(
+            Modifier.place(fit.touch(g.plaque, min)).combinedClickable(
+                remember { MutableInteractionSource() }, null, onLongClickLabel = stringResource(R.string.a11y_write),
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); model.sheet = Sheet.Plaque }, onClick = {},
+            ).semantics { contentDescription = named },
+        )
+
         val step = g.PAGE_STEP * fit.scale
-        val shelvesText = stringResource(R.string.a11y_shelves, page + 1, pages)
         val next = stringResource(R.string.a11y_next)
         val prev = stringResource(R.string.a11y_prev)
-        val drag = rememberDraggableState { delta ->
-            pull += delta / step
-            // Past either end the case resists.
-            val free = pull.coerceIn(-page.toFloat(), (lastPage - page).toFloat())
-            val over = pull - free
-            val target = page + free.coerceIn(-1f, 1f) + over / (1 + 5 * abs(over)) * .3f
-            // Follows the finger with a little lag, as something heavy would.
-            chase = scope.launch { position.animateTo(target, spring(dampingRatio = 1f, stiffness = 420f)) }
-        }
-        val sliding = Modifier.draggable(
+        val sliding = List(SHELVES) { shelf ->
+            var pull by remember { mutableFloatStateOf(0f) }
+            val drag = rememberDraggableState { delta ->
+                pull += delta / step
+                val page = pages[shelf]
+                // Past either end the shelf resists.
+                val free = pull.coerceIn(-page.toFloat(), (last(shelf) - page).toFloat())
+                val over = pull - free
+                val target = page + free.coerceIn(-1f, 1f) + over / (1 + 5 * abs(over)) * .3f
+                // Follows the finger with a little lag, as something heavy would.
+                moves[shelf]?.cancel()
+                moves[shelf] = scope.launch { slides[shelf].animateTo(target, spring(dampingRatio = 1f, stiffness = 420f)) }
+            }
+            Modifier.draggable(
                 drag, Orientation.Horizontal,
-                onDragStarted = { pull = position.value - page; model.highlighted = null },
+                onDragStarted = { pull = slides[shelf].value - pages[shelf]; model.highlighted = null },
                 onDragStopped = { velocity ->
-                    chase?.cancel()
                     val v = velocity / step
+                    val page = pages[shelf]
                     val target = when {
                         v > .9f && pull > .02f || pull > .22f && v > -.4f -> page + 1
                         v < -.9f && pull < -.02f || pull < -.22f && v < .4f -> page - 1
                         else -> page
                     }
-                    if (target !in 0..lastPage) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    turnTo(target)
+                    if (target !in 0..last(shelf)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    turn(shelf, target)
                 },
             )
-        Box(
-            Modifier.place(area)
-                .semantics {
-                    contentDescription = shelvesText
-                    customActions = listOfNotNull(
-                        if (page < lastPage) CustomAccessibilityAction(next) { turnTo(page + 1); true } else null,
-                        if (page > 0) CustomAccessibilityAction(prev) { turnTo(page - 1); true } else null,
-                    )
-                }
-                .then(sliding),
-        )
-        for (i in page * PER_PAGE until minOf((page + 1) * PER_PAGE, books.size)) key(books[i].id) {
+        }
+        for (shelf in 0 until SHELVES) {
+            val page = pages[shelf]
+            val name = stringResource(R.string.a11y_shelves, shelf + 1, page + 1, last(shelf) + 1)
+            Box(
+                Modifier.place(fit.rect(g.shelfArea(shelf)))
+                    .semantics {
+                        contentDescription = name
+                        customActions = listOfNotNull(
+                            if (page < last(shelf)) CustomAccessibilityAction(next) { turn(shelf, page + 1); true } else null,
+                            if (page > 0) CustomAccessibilityAction(prev) { turn(shelf, page - 1); true } else null,
+                        )
+                    }
+                    .then(sliding[shelf]),
+            )
+        }
+        for (i in books.indices.filter { away(it) == 0 }) key(books[i].id) {
             val book = books[i]
             val slot = i % PER_PAGE
             val box = RectF(g.slot(slot)).apply { inset(-(g.BOOK_TOUCH_W - g.BOOK_W) / 2, 0f) }
             val name = stringResource(R.string.a11y_book, book.title)
             Box(
-                Modifier.place(fit.touch(box, min)).then(sliding).combinedClickable(
+                Modifier.place(fit.touch(box, min)).then(sliding[shelfOf(i)]).combinedClickable(
                     remember { MutableInteractionSource() }, null, role = Role.Button,
                     onClickLabel = stringResource(R.string.a11y_zoom), onLongClickLabel = stringResource(R.string.a11y_book_options),
                     onLongClick = { model.highlighted = null; model.sheet = Sheet.BookMenu(book.id) },
@@ -434,7 +566,18 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
     if (watchOpen > 0f) WatchOverlay(model, shown, fit, watchOpen, textDirection)
 }
 
-private val shelfSpring = spring<Float>(dampingRatio = .8f, stiffness = 85f)
+/** Heavy oak on dry runners: no overshoot, and it takes its time. */
+private val shelfSettle = spring(dampingRatio = 1f, stiffness = 42f, visibilityThreshold = .003f)
+
+/** Seconds into every round at which the lamp blinks, and the blinks: how dark, and in how many milliseconds. */
+private const val FLICKER_AT = 150f
+private val FLICKER = listOf(.8f to 45, .1f to 70, .1f to 60, .95f to 45, .3f to 60, 0f to 260)
+
+/** A small part of the picture that is painted again and again. [at] is in the picture's coordinates, and so is what [draw] draws. */
+@Composable
+private fun Ambient(fit: RoomFit, at: RectF, draw: DrawScope.() -> Unit) = Canvas(Modifier.place(fit.rect(at)).graphicsLayer()) {
+    clipRect { scale(fit.scale, Offset.Zero) { translate(-at.left, -at.top) { draw() } } }
+}
 
 /** Puts the element exactly at [r], in pixels of the screen. */
 private fun Modifier.place(r: RectF) = layout { measurable, _ ->
@@ -452,11 +595,12 @@ private fun Thing(r: RectF, name: String, state: String? = null, onClick: () -> 
 
 private fun DrawScope.drawPiece(p: Piece) = translate(p.at.left, p.at.top) { drawImage(p.image, filterQuality = FilterQuality.Medium) }
 
-private fun DrawScope.drawShelved(pictures: RoomPictures, image: ImageBitmap, slot: RectF, shift: Float, drop: Float, lit: Float, roomScale: Float) {
+private fun DrawScope.drawShelved(pictures: RoomPictures, image: ImageBitmap, slot: RectF, shift: Float, shiver: Float, lean: Float, drop: Float, lit: Float, roomScale: Float) {
     val lift = -drop * 100f
     val grow = 1f + .09f * lit
     withTransform({
-        translate(slot.left + shift, slot.top + lift)
+        translate(slot.left + shift, slot.top + lift + shiver)
+        if (lean != 0f) rotate(lean, Offset(slot.width() / 2, slot.height()))
         scale(grow, grow, Offset(slot.width() / 2, slot.height()))
         // Textures are made at screen resolution.
         scale(1 / roomScale, 1 / roomScale, Offset.Zero)
@@ -472,22 +616,20 @@ private fun DrawScope.drawShelved(pictures: RoomPictures, image: ImageBitmap, sl
     }
 }
 
-private fun DrawScope.drawGlow(at: Offset, radius: Float, strength: Float) {
+private fun DrawScope.drawGlow(at: Offset, radius: Float, strength: Float, color: Color = Color(0xFFFFC873)) {
     if (strength > 0f) drawCircle(
-        Brush.radialGradient(listOf(Color(0xFFFFC873).copy(alpha = strength), Color(0xFFFF9E3D).copy(alpha = strength * .35f), Color.Transparent), at, radius),
+        Brush.radialGradient(listOf(color.copy(alpha = strength), lerp(color, Color(0xFFFF9E3D), .5f).copy(alpha = strength * .35f), Color.Transparent), at, radius),
         radius, at, blendMode = BlendMode.Plus,
     )
 }
 
-/** Two glass leaves swinging outward, with warm light behind them. */
-private fun DrawScope.drawWindow(pictures: RoomPictures, glass: Path, open: Float) {
+/** Two glass leaves swinging outward, with the sky behind them. */
+private fun DrawScope.drawWindow(pictures: RoomPictures, sky: Sky, glass: Path, open: Float) {
     if (open <= 0f) return
     val r = RoomGeometry.glass
     clipPath(glass) {
-        drawRect(
-            Brush.radialGradient(listOf(Color(0xFFFFE6B4), Color(0xFFF3B45E), Color(0xFFB5642A)), Offset(r.centerX(), r.top + r.height() * .55f), r.height() * .62f),
-            Offset(r.left, r.top), Size(r.width(), r.height()),
-        )
+        drawSky(sky)
+        leafPaint.colorFilter = android.graphics.PorterDuffColorFilter(sky.glass.toArgb(), android.graphics.PorterDuff.Mode.MULTIPLY)
         for ((leaf, hinge, sign) in listOf(Triple(pictures.leafLeft, r.left, 1f), Triple(pictures.leafRight, r.right, -1f))) {
             // The free edge swings away from the viewer: nearer the hinge, and shorter with distance.
             val angle = 1.36f * open
@@ -509,19 +651,20 @@ private fun DrawScope.drawWindow(pictures: RoomPictures, glass: Path, open: Floa
 
 private val leafPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
 
-/** Lamp out: the room sinks into the dark except for a warm light around the window. */
-private fun DrawScope.drawNight(n: Float) {
+/** Lamp out: the room sinks into the dark except for the light around the window, which is stronger by day. */
+private fun DrawScope.drawNight(n: Float, sky: Sky) {
     if (n <= 0f) return
     val g = RoomGeometry
     val window = Offset(187f, 320f)
-    fun dark(a: Float) = Color(0xFF070302).copy(alpha = a * n)
+    val depth = .84f + .16f * sky.night
+    fun dark(a: Float) = lerp(Color(0xFF070302), Color(0xFF04050B), sky.night).copy(alpha = a * n * depth)
     val whole = Offset(-400f, -400f)
     val size = Size(g.WIDTH + 800f, g.HEIGHT + 800f)
     drawRect(Brush.radialGradient(0f to dark(.12f), .10f to dark(.16f), .3f to dark(.5f), 1f to dark(.72f), center = window, radius = 1150f), whole, size)
     // The bulb and shade no longer shine.
     val shade = Offset(g.BULB_X, g.BULB_Y - 10f)
     drawRect(Brush.radialGradient(0f to dark(.72f), .45f to dark(.5f), 1f to dark(0f), center = shade, radius = 230f), Offset(shade.x - 230f, shade.y - 230f), Size(460f, 460f))
-    drawGlow(window, 620f, .16f * n)
+    drawGlow(window, 620f, (.16f - .08f * sky.night) * n, sky.light)
 }
 
 // --- The book brought closer, and its opening ---
@@ -606,9 +749,12 @@ private fun WatchOverlay(model: AppModel, pictures: RoomPictures, fit: RoomFit, 
     val enabled = model.sheet is Sheet.Watch
     BackHandler(enabled) { model.sheet = null }
     val close = stringResource(R.string.close)
+    // Five beats a second, like the real thing.
+    val time by produceState(RoomClock.now()) { while (true) { delay(200); value = RoomClock.now() } }
+    val clock = String.format(Locale.ROOT, "%d:%02d", (time.hour + 11) % 12 + 1, time.minute)
     Canvas(
         Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, enabled = enabled, onClickLabel = close) { model.sheet = null }
-            .semantics { contentDescription = "$number $label" },
+            .semantics { contentDescription = "$clock, $number $label" },
     ) {
         val at = pictures.watch.at
         val big = minOf(fit.width * .74f, fit.height * .5f) / at.width()
@@ -626,18 +772,45 @@ private fun WatchOverlay(model: AppModel, pictures: RoomPictures, fit: RoomFit, 
                 dial.topLeft, dial.size, alpha = a,
             )
             drawOval(Color(0xFF6B4A1E), dial.topLeft, dial.size, alpha = .7f * a, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+            val turn = Math.toRadians(g.WATCH_TURN.toDouble())
+            fun p(t: Double, k: Float) = Offset(dial.center.x + (dial.width / 2 * k * sin(t + turn)).toFloat(), dial.center.y - (dial.height / 2 * k * cos(t + turn)).toFloat())
             for (i in 0 until 60) {
                 val t = i / 60.0 * 2 * Math.PI
-                val inner = if (i % 5 == 0) .86f else .91f
-                fun p(k: Float) = Offset(dial.center.x + dial.width / 2 * k * cos(t).toFloat(), dial.center.y + dial.height / 2 * k * sin(t).toFloat())
-                drawLine(Color(0xFF3A2212), p(inner), p(.95f), (if (i % 5 == 0) 1.6 else .7).dp.toPx(), alpha = a)
+                drawLine(Color(0xFF3A2212), p(t, if (i % 5 == 0) .885f else .92f), p(t, .955f), (if (i % 5 == 0) 1.6 else .7).dp.toPx(), alpha = a)
             }
             val ink = Color(0xFF3A2212).copy(alpha = a)
-            val n = measurer.measure(number, TextStyle(ink, (dial.height * .40f).toSp(), FontWeight.Bold, fontFamily = Amiri), layoutDirection = textDirection)
-            val l = measurer.measure(label, TextStyle(ink, (dial.height * .135f).toSp(), fontFamily = Amiri), layoutDirection = textDirection)
-            // Amiri's line box is far taller than its digits, so the two lines are placed by baseline.
-            drawText(n, topLeft = Offset(dial.center.x - n.size.width / 2f, dial.center.y + dial.height * .08f - n.firstBaseline))
-            drawText(l, topLeft = Offset(dial.center.x - l.size.width / 2f, dial.center.y + dial.height * .28f - l.firstBaseline))
+            for (i in 1..12) {
+                val n = measurer.measure(NUMERALS[i - 1], TextStyle(ink, (dial.height * .115f).toSp(), FontWeight.Bold, fontFamily = Amiri), layoutDirection = LayoutDirection.Ltr)
+                val c = p(i / 12.0 * 2 * Math.PI, .755f)
+                drawText(n, topLeft = Offset(c.x - n.size.width / 2f, c.y + dial.height * .036f - n.firstBaseline))
+            }
+            // How long was read today, cut into the dial itself: shade under the upper edge, light on the lower one.
+            fun engrave(text: String, high: Float, at: Float) {
+                val style = TextStyle(ink, (dial.height * high).toSp(), FontWeight.Bold, fontFamily = Amiri)
+                val cut = measurer.measure(text, style, layoutDirection = textDirection)
+                val o = Offset(dial.center.x - cut.size.width / 2f, dial.center.y + dial.height * at - cut.firstBaseline)
+                val d = dial.height * .0042f
+                drawText(cut, Color.White, o + Offset(d, d * 1.5f), .85f * a)
+                drawText(cut, Color(0xFF2A1708), o - Offset(d * .5f, d * .8f), .75f * a)
+                drawText(cut, Color(0xFF8A6A3E), o, a)
+            }
+            engrave(number, .15f, .172f)
+            engrave(label, .088f, .262f)
+            // A cut flourish either side ties the number to the dial.
+            for (side in listOf(-1f, 1f)) {
+                fun q(x: Float, y: Float) = Offset(dial.center.x + side * dial.height * x, dial.center.y + dial.height * y)
+                val curl = Path().apply {
+                    q(.105f, .125f).let { moveTo(it.x, it.y) }
+                    val (b, c, e) = Triple(q(.17f, .085f), q(.21f, .165f), q(.29f, .125f)); cubicTo(b.x, b.y, c.x, c.y, e.x, e.y)
+                    val (f, h, k) = Triple(q(.315f, .11f), q(.30f, .085f), q(.283f, .1f)); cubicTo(f.x, f.y, h.x, h.y, k.x, k.y)
+                }
+                val fine = dial.height * .007f
+                translate(fine * .5f, fine * .8f) { drawPath(curl, Color.White, .8f * a, Stroke(fine)) }
+                drawPath(curl, Color(0xFF7A5A30), a, Stroke(fine))
+            }
+            drawHands(dial.center, dial.width / 2, dial.height / 2, g.WATCH_TURN, time, 5, a)
         }
     }
 }
+
+private val NUMERALS = listOf("I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII")

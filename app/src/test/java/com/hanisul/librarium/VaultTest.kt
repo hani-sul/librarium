@@ -88,6 +88,29 @@ class VaultTest {
         noTrace()
     }
 
+    @Test fun folderThatCantBeMadeAgainGivesWayToDownloads() = runBlocking {
+        val folder = File(tmp.root, "card/novels")
+        val f = file(folder = folder)
+        val book = vault().add(draft(f), "x", 0, 1)
+        // A file now sits where the folder was, so it can't be created.
+        File(tmp.root, "card").apply { deleteRecursively(); writeText("in the way") }
+        assertEquals(Returned.PLACE_LOST, vault().remove(book))
+        assertArrayEquals(bytes, File(downloads, f.name).readBytes())
+        assertEquals("in the way", File(tmp.root, "card").readText())
+        noTrace()
+    }
+
+    @Test fun nowhereToPutItKeepsTheBook() = runBlocking {
+        val f = file(folder = File(tmp.root, "card"))
+        val book = vault().add(draft(f), "x", 0, 1)
+        at = { if (it == "return-copied") throw IOException("disk full") }
+        try { vault().remove(book); fail() } catch (_: IOException) {}
+        assertArrayEquals(bytes, vault().file(book).readBytes())
+        assertEquals(0, downloads.list()!!.size)
+        assertEquals(1, db.dao.books().size)
+        assertTrue(db.dao.jobs().isEmpty())
+    }
+
     @Test fun returnNeverReplaces() = runBlocking {
         val f = file()
         val book = vault().add(draft(f), "x", 0, 1)

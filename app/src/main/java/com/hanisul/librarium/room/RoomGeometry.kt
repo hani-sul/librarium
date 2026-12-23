@@ -18,6 +18,14 @@ object RoomGeometry {
     val lamp = RectF(805f, 1785f, 1080f, 2185f)
     val notebook = RectF(580f, 2140f, 985f, 2285f)
     val watch = RectF(995f, 2180f, 1120f, 2275f)
+    val cigar = RectF(178f, 2125f, 362f, 2280f)
+    val plaque = RectF(380f, 160f, 780f, 435f)
+    /** The flat brass between the rivets, for the name. */
+    val plaqueFace = RectF(450f, 240f, 710f, 353f)
+
+    // The cigar's burning end.
+    const val EMBER_X = 281f
+    const val EMBER_Y = 2196f
 
     /** Never cropped, whatever the screen's shape. */
     val mustShow = RectF(60f, 130f, 1140f, 2305f)
@@ -43,7 +51,8 @@ object RoomGeometry {
 
     /** Side walls of the bookcase; books sliding out disappear here at the latest. */
     val bookcase = RectF(75f, 610f, 1085f, 1950f)
-    val swipeArea = RectF(300f, 610f, 900f, 1950f)
+    /** The open part of a shelf, where it can be pushed. */
+    fun shelfArea(i: Int) = shelves[i].base.let { RectF(300f, it - 325f, 900f, it + 8f) }
     const val PAGE_STEP = 1040f
 
     /** Outlines of the decorative side books and the lamp, which the sliding books pass behind. */
@@ -58,6 +67,20 @@ object RoomGeometry {
         floatArrayOf(
             1085f, 1722f, 864f, 1722f, 868f, 1757f, 846f, 1746f, 838f, 1752f, 820f, 1815f, 819f, 1829f, 812f, 1848f,
             803f, 1872f, 813f, 1878f, 806f, 1908f, 800f, 1932f, 830f, 1938f, 1085f, 1942f,
+        ),
+        // The lamp's silk shade and the arm it hangs from.
+        floatArrayOf(
+            1035f, 1756f, 1032f, 1754f, 1026f, 1753f, 1021f, 1757f, 1017f, 1757f, 1013f, 1750f, 1009f, 1746f, 1009f, 1742f, 1011f, 1740f, 1011f, 1735f, 1005f, 1729f, 993f, 1729f,
+            989f, 1731f, 979f, 1731f, 972f, 1729f, 945f, 1729f, 937f, 1731f, 929f, 1735f, 924f, 1740f, 916f, 1759f, 906f, 1763f, 888f, 1764f, 876f, 1767f, 865f, 1771f,
+            846f, 1781f, 828f, 1796f, 819f, 1807f, 811f, 1821f, 802f, 1846f, 795f, 1872f, 789f, 1887f, 784f, 1895f, 786f, 1898f, 786f, 1907f, 785f, 1908f, 786f, 1914f,
+            793f, 1917f, 793f, 1923f, 797f, 1923f, 798f, 1921f, 803f, 1921f, 804f, 1923f, 807f, 1924f, 815f, 1924f, 818f, 1922f, 823f, 1922f, 824f, 1926f, 827f, 1926f,
+            829f, 1924f, 834f, 1924f, 835f, 1926f, 839f, 1927f, 840f, 1929f, 845f, 1931f, 858f, 1930f, 859f, 1928f, 864f, 1926f, 868f, 1926f, 869f, 1930f, 873f, 1930f,
+            874f, 1927f, 879f, 1927f, 883f, 1930f, 886f, 1930f, 887f, 1932f, 898f, 1933f, 899f, 1934f, 904f, 1933f, 907f, 1931f, 911f, 1931f, 912f, 1929f, 914f, 1929f,
+            916f, 1927f, 920f, 1927f, 922f, 1931f, 926f, 1930f, 927f, 1927f, 931f, 1927f, 939f, 1932f, 952f, 1934f, 958f, 1932f, 959f, 1930f, 967f, 1928f, 968f, 1926f,
+            973f, 1926f, 974f, 1929f, 978f, 1930f, 979f, 1926f, 983f, 1926f, 989f, 1930f, 1002f, 1931f, 1011f, 1926f, 1013f, 1926f, 1014f, 1923f, 1018f, 1923f, 1020f, 1927f,
+            1023f, 1926f, 1024f, 1923f, 1030f, 1923f, 1035f, 1925f, 1045f, 1921f, 1049f, 1921f, 1050f, 1923f, 1054f, 1923f, 1054f, 1918f, 1058f, 1915f, 1061f, 1915f, 1061f, 1899f,
+            1063f, 1897f, 1063f, 1894f, 1061f, 1892f, 1054f, 1876f, 1047f, 1854f, 1047f, 1851f, 1036f, 1820f, 1031f, 1811f, 1022f, 1799f, 1023f, 1783f, 1029f, 1779f, 1037f, 1769f,
+            1038f, 1762f,
         ),
     )
 
@@ -94,6 +117,8 @@ object RoomGeometry {
     // Pocket watch: case with crown, and the dial inside it.
     val watchCase = RectF(1000.5f, 2206.5f, 1080f, 2257f)
     val watchDial = RectF(1008f, 2209.5f, 1074.5f, 2249f)
+    /** Twelve o'clock lies by the crown. */
+    const val WATCH_TURN = 29f
     val watchBox = RectF(998f, 2185f, 1092f, 2259f)
     fun watchPath() = Path().apply {
         addOval(watchCase, Path.Direction.CW)

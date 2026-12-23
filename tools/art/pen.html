@@ -1,0 +1,33 @@
+<canvas width=1600 height=720></canvas><script>
+// A Victorian dip pen: gold nib, engraved gold barrel, mother-of-pearl handle. 8 canvas px = 1 px of the room.
+const c=document.querySelector('canvas').getContext('2d');let sd=5;const R=()=>(sd=(sd*16807)%2147483647)/2147483647
+c.translate(60,500);c.rotate(-Math.atan2(36,163));c.scale(8,8)
+const L=168
+function tube(p,stops){ // p: [x,halfwidth]...
+  const m=Math.max(...p.map(q=>q[1])),g=c.createLinearGradient(0,-m,0,m);stops.forEach(s=>g.addColorStop(s[0],s[1]))
+  c.beginPath();c.moveTo(p[0][0],-p[0][1]);for(const q of p.slice(1))c.lineTo(q[0],-q[1]);for(const q of [...p].reverse())c.lineTo(q[0],q[1]);c.closePath();c.fillStyle=g;c.fill()}
+const gold=[[0,'#8a5a1e'],[.16,'#e9c06c'],[.3,'#fff3c4'],[.44,'#d9a548'],[.66,'#8f5f1f'],[.86,'#5a3710'],[1,'#a87730']]
+const rose=[[0,'#8b4f22'],[.16,'#e8b070'],[.3,'#ffe9c2'],[.46,'#c98a4a'],[.7,'#7d4a1e'],[.88,'#4a280e'],[1,'#a56d35']]
+const pearl=[[0,'#a9a596'],[.14,'#efeee2'],[.3,'#ffffff'],[.5,'#dcdfd6'],[.72,'#a7aca4'],[.9,'#6d6d62'],[1,'#a19a86']]
+// handle: swells, then tapers away
+const h=[];for(let i=0;i<=40;i++){const t=i/40;h.push([72+t*94,4.6+1.0*Math.sin(Math.min(1,t*1.7)*Math.PI*.5)-3.3*Math.pow(t,2.3)])}
+tube(h,pearl)
+c.save();c.beginPath();c.moveTo(h[0][0],-h[0][1]);h.forEach(q=>c.lineTo(q[0],-q[1]));[...h].reverse().forEach(q=>c.lineTo(q[0],q[1]));c.clip()
+for(let i=0;i<26;i++){const x=72+R()*92,w=5+R()*15,g=c.createLinearGradient(x,-3,x+w,4),k=['200,214,208','236,214,212','205,225,196','255,250,235','150,160,158'][i%5];g.addColorStop(0,`rgba(${k},0)`);g.addColorStop(.5,`rgba(${k},.24)`);g.addColorStop(1,`rgba(${k},0)`);c.fillStyle=g;c.beginPath();c.moveTo(x,-7);c.lineTo(x+w*.6,-7);c.lineTo(x+w,7);c.lineTo(x+w*.4,7);c.fill()}
+c.globalCompositeOperation='multiply';tube(h,[[0,'#cfc6ae'],[.2,'#fffdf4'],[.45,'#f4efe0'],[.75,'#a89f8a'],[1,'#7d7462']]);c.restore()
+tube([[164,2.6],[165,3.1],[167,2.9],[168.6,1.4]],gold)
+// barrel, engine-turned
+tube([[38,4.3],[46,4.9],[66,5]],gold)
+c.save();c.beginPath();c.rect(39.5,-4.8,26,9.6);c.clip();c.lineWidth=.42
+for(let x=34;x<70;x+=2.1){for(const[k,o]of[['rgba(70,38,8,.62)',0],['rgba(255,240,190,.6)',.5]]){c.strokeStyle=k;c.beginPath();c.moveTo(x+o,-5);c.lineTo(x+2.6+o,-1.6);c.lineTo(x+o,1.6);c.lineTo(x+2.6+o,5);c.stroke()}}
+c.restore()
+const ring=(x,w,r,g)=>tube([[x,r-.7],[x+w*.3,r],[x+w*.7,r],[x+w,r-.7]],g||gold)
+ring(65.5,2.6,5.7);tube([[68,4.9],[72.5,4.9]],rose);ring(72,2,5.6)
+ring(35.6,1.8,4.9);ring(37.6,1.8,5.1)
+tube([[26,3.6],[36,4.2]],rose)
+// nib
+c.save();const g=c.createLinearGradient(0,-4,0,4);[[0,'#a87a2c'],[.2,'#ffe9a6'],[.42,'#e6bb58'],[.6,'#a8762a'],[1,'#5e3c10']].forEach(s=>g.addColorStop(...s))
+c.beginPath();c.moveTo(0,0);c.bezierCurveTo(6,-.8,9,-4,14,-5.1);c.bezierCurveTo(19,-5.1,21,-3.5,27,-3.5);c.lineTo(27,3.5);c.bezierCurveTo(21,3.5,19,5.1,14,5.1);c.bezierCurveTo(9,4,6,.8,0,0);c.fillStyle=g;c.fill()
+c.strokeStyle='#3b2206';c.lineWidth=.5;c.beginPath();c.moveTo(.6,0);c.lineTo(13,-.1);c.stroke();c.fillStyle='#3b2206';c.beginPath();c.ellipse(13.5,-.1,1,.7,0,0,7);c.fill()
+c.fillStyle='rgba(25,28,60,.75)';c.beginPath();c.moveTo(0,0);c.lineTo(3,-.7);c.lineTo(3.4,.7);c.fill();c.restore()
+</script>

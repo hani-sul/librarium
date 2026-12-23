@@ -1,0 +1,63 @@
+<canvas id=c></canvas><script>
+const Z=4,W=478,H=733; const kind=new URLSearchParams(location.search).get('k'); c.width=W*Z;c.height=H*Z;
+const g=c.getContext('2d');g.scale(Z,Z);g.strokeStyle=g.fillStyle='#fff';g.lineJoin=g.lineCap='round';
+// board: x 47..463, y 14..664 ; ornament frame
+const L=52,T=19,Rr=459,B=660,cx=(L+Rr)/2,cy=(T+B)/2;
+const rect=(i,w)=>{g.lineWidth=w;g.strokeRect(L+i,T+i,Rr-L-2*i,B-T-2*i)};
+const at=(x,y,a,f,s=1,m=1)=>{g.save();g.translate(x,y);g.rotate(a);g.scale(s*m,s);f();g.restore()};
+const corners=(i,f,s=1)=>{at(L+i,T+i,0,f,s);g.save();g.translate(Rr-i,T+i);g.scale(-s,s);f();g.restore();g.save();g.translate(L+i,B-i);g.scale(s,-s);f();g.restore();g.save();g.translate(Rr-i,B-i);g.scale(-s,-s);f();g.restore()};
+const along=(i,step,f,gap=0)=>{const w=Rr-L-2*i,h=B-T-2*i;const nx=Math.round((w-2*gap)/step),ny=Math.round((h-2*gap)/step);for(let k=0;k<nx;k++){const x=L+i+gap+(k+.5)*(w-2*gap)/nx;at(x,T+i,0,()=>f(k,(w-2*gap)/nx));at(x,B-i,Math.PI,()=>f(k,(w-2*gap)/nx))}for(let k=0;k<ny;k++){const y=T+i+gap+(k+.5)*(h-2*gap)/ny;at(L+i,y,-Math.PI/2,()=>f(k,(h-2*gap)/ny));at(Rr-i,y,Math.PI/2,()=>f(k,(h-2*gap)/ny))}};
+const S=(w,...cmd)=>{g.lineWidth=w;g.beginPath();for(const q of cmd)q.length==2?g.moveTo(...q):q.length==3?g.lineTo(q[1],q[2]):q.length==4?g.quadraticCurveTo(...q):g.bezierCurveTo(...q);g.stroke()};
+const F=(...cmd)=>{g.beginPath();for(const q of cmd)q.length==2?g.moveTo(...q):q.length==3?g.lineTo(q[1],q[2]):q.length==4?g.quadraticCurveTo(...q):g.bezierCurveTo(...q);g.closePath();g.fill()};
+const dot=(x,y,r)=>{g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+const leaf=(x,y,a,l,w)=>at(x,y,a,()=>{F([0,0],[l*.3,-w,l*.75,-w*.8,l,0],[l*.7,w*.35,l*.3,w*.5,0,0])});
+const petal=(l,w)=>F([0,0],[w,-l*.35,w*.8,-l*.8,0,-l],[-w*.8,-l*.8,-w,-l*.35,0,0]);
+const scroll=(r,t,w0,w1)=>{let p;for(let i=0;i<=60;i++){const k=i/60,a=k*t*2*Math.PI,q=r*(1-k*.86);const x=r-q*Math.cos(a),y=-q*Math.sin(a);if(p){g.lineWidth=w0+(w1-w0)*k;g.beginPath();g.moveTo(...p);g.lineTo(x,y);g.stroke()}p=[x,y]}dot(p[0],p[1],w1*1.2+.5)};
+const star=(r1,r2,n,w)=>{g.beginPath();for(let i=0;i<=2*n;i++){const a=i*Math.PI/n-Math.PI/2,r=i%2?r2:r1;i?g.lineTo(r*Math.cos(a),r*Math.sin(a)):g.moveTo(r*Math.cos(a),r*Math.sin(a))}g.closePath();w?(g.lineWidth=w,g.stroke()):g.fill()};
+const fleur=s=>{g.save();g.scale(s,s);petal(15,3.6);S(1.5,[0,-3],[3,-10,8,-12,9,-7],[9,-4,6,-4,6,-6]);S(1.5,[0,-3],[-3,-10,-8,-12,-9,-7],[-9,-4,-6,-4,-6,-6]);g.fillRect(-4.6,-3.4,9.2,1.7);petal(-6,1.8);g.restore()};
+const K={
+ // Arab binding: pendant-and-corner arabesque
+ teal(){rect(0,1.6);rect(4,.7);rect(15,.7);rect(18,1.3);along(9.5,13,()=>{at(0,0,Math.PI/4,()=>{g.lineWidth=.8;g.strokeRect(-3,-3,6,6)});dot(0,0,1.1);dot(6.5,0,.8)},9);corners(9.5,()=>star(6,2.8,8));
+  corners(22,()=>{g.lineWidth=1.3;S(1.4,[0,88],[7,82,8,74,16,70],[20,62,24,60,30,56],[34,46,40,42,46,32],[54,28,58,22,64,18],[74,14,80,8,88,0]);S(.7,[0,80],[6,76,6,70,13,66],[17,58,22,55,27,51],[32,42,37,38,42,28],[50,24,54,18,60,14],[70,11,74,6,80,0]);
+   S(1.2,[2,2],[16,16,20,18,24,24]);for(const m of[0,1]){g.save();if(m){g.rotate(Math.PI/2);g.scale(1,-1)}S(1.1,[6,6],[20,4,34,14,30,24],[26,30,18,24,23,19]);S(1,[26,10],[40,2,54,4,56,10],[56,15,49,15,50,10]);leaf(20,8,-.35,11,3);leaf(33,8,.5,11,3);leaf(56,6,-.1,11,2.6);leaf(28,24,.9,9,2.6);dot(66,6,1.3);dot(40,17,1.2);g.restore()}star(4,1.8,6)});
+  for(const y of[T+18,B-18])at(cx,y,y<cy?Math.PI:0,()=>{S(1.1,[-26,0],[-18,-3,-12,-16,0,-22],[12,-16,18,-3,26,0]);petal(17,4);leaf(-3,-2,Math.PI+.45,14,3);at(3,-2,0,()=>leaf(0,0,.45,14,3),1,1);leaf(3,-2,-.45,14,3);dot(0,-26,1.4);dot(0,-30,.8)})},
+ // Art nouveau: whiplash stems with lilies
+ plum(){rect(0,2);rect(4,.7);corners(8,()=>{S(1.8,[2,150],[2,90,4,52,24,34],[42,18,66,20,64,34],[62,46,46,44,48,34]);S(1.2,[2,150],[10,100,12,70,36,58],[50,52,56,62,48,67],[42,70,38,64,43,61]);S(1.8,[150,2],[90,2,52,4,34,24]);S(1.2,[150,2],[100,10,70,12,58,36],[52,50,62,56,67,48],[70,42,64,38,61,43]);
+   at(15,15,-Math.PI/4,()=>{g.save();g.rotate(Math.PI);petal(34,6);for(const q of[.5,-.5])at(0,0,q,()=>petal(30,4.6));for(const q of[.98,-.98])at(0,0,q,()=>petal(22,3.4));g.restore();petal(9,3);dot(0,0,2.6)});
+   leaf(5,84,-1.15,22,4.6);leaf(3,112,-1.3,20,4);leaf(84,5,.0+.45,22,-4.6);leaf(112,3,.3,20,-4);dot(2,155,1.7);dot(155,2,1.7);dot(2,161,1);dot(161,2,1)});
+  for(const s of[1,-1]){at(s>0?L+8:Rr-8,cy,s>0?Math.PI/2:-Math.PI/2,()=>{petal(24,5);at(0,0,.7,()=>petal(18,3.6));at(0,0,-.7,()=>petal(18,3.6));S(1.3,[-70,0],[-40,0,-20,-3,0,0],[20,-3,40,0,70,0]);dot(-75,0,1.4);dot(75,0,1.4)})}},
+ // Greek key with laurel corners
+ olive(){rect(0,1.4);rect(17,1.4);along(2.8,17.2,(k,s)=>{g.save();g.lineCap='butt';g.lineJoin='miter';const u=s/17;g.scale(u,1);S(1.5,[-8.5,11.4],['L',-8.5,0],['L',5,0],['L',5,8.2],['L',-3,8.2],['L',-3,4.4],['L',1,4.4]);S(1.5,[-8.5,11.4],['L',8.5,11.4]);g.restore()},17);corners(8.5,()=>star(6.4,2.6,4));
+  corners(23,()=>{const br=()=>{S(1.1,[6,10],[8,36,20,56,8,86]);for(let i=0;i<8;i++){const t=i/7,y=16+66*t,x=7.5+7*Math.sin(Math.PI*Math.min(1,t*1.05));leaf(x,y,.75,12-3*t,2.8);leaf(x,y,Math.PI-.75-.15,11-3*t,-2.8);if(i%2)dot(x+5,y-3,1.1)}leaf(8,86,Math.PI/2,10,2.4)};br();g.save();g.rotate(Math.PI/2);g.scale(1,-1);br();g.restore();at(8,8,0,()=>{star(6.5,3,8);})});
+  for(const y of[T+23,B-23])at(cx,y,y<cy?Math.PI:0,()=>{for(const m of[1,-1]){g.save();g.scale(m,1);for(let i=0;i<5;i++){leaf(6+i*8,-3-i*.4,-.5,11-i,2.6);leaf(6+i*8,-3-i*.4,.5,10-i,-2.4)}S(1,[0,-3],[24,-3,30,-5,48,-5]);g.restore()}star(6,2.7,6)})},
+ // girih: star-and-cross strapwork
+ rust(){rect(0,1.8);rect(26,1.8);rect(29,.6);along(13,27,(k,s)=>{star(10.6,7.9,8,1.2);star(6.2,2.6,8);const h=s/2;S(1.2,[-h,-13],['L',-h+4,-7],['L',-9.8,-4]);S(1.2,[h,-13],['L',h-4,-7],['L',9.8,-4]);S(1.2,[-h,13],['L',-h+4,7],['L',-9.8,4]);S(1.2,[h,13],['L',h-4,7],['L',9.8,4]);at(h,0,Math.PI/4,()=>g.fillRect(-1.8,-1.8,3.6,3.6))},26);corners(13,()=>{star(10.6,7.9,8,1.2);star(6.2,2.6,8)});
+  corners(33,()=>{S(1.2,[0,40],['L',12,28],['L',12,12],['L',28,12],['L',40,0]);S(.7,[0,32],['L',8,24],['L',8,8],['L',24,8],['L',32,0]);at(21,21,0,()=>star(6.5,2.8,8))})},
+ // Gothic tracery
+ slate(){rect(0,1.6);rect(4,.7);const arch=(y,m)=>at(cx,y,0,()=>{const w=(Rr-L)/2-9;for(const[o,l]of[[0,1.8],[5,.7]]){S(l,[-w+o,150],['L',-w+o,86],[-w+o,40,-w*.45,10+o,0,2+o*1.5],[w*.45,10+o,w-o,40,w-o,86],['L',w-o,150])}
+   for(const s of[1,-1]){g.save();g.scale(s,1);at(w*.74,24,0,()=>{for(let i=0;i<4;i++)at(0,0,i*Math.PI/2+Math.PI/4,()=>{g.lineWidth=1.1;g.beginPath();g.arc(0,-6,5.2,0,7);g.stroke()});dot(0,0,1.8);g.lineWidth=1.2;g.beginPath();g.arc(0,0,13.4,0,7);g.stroke()});S(1,[w-1,0],[w-10,3,w-18,2,w-24,6]);at(w*.9,8,.75,()=>petal(-9,2.4));at(w*.36,9,-1.1,()=>petal(13,2.6));
+    for(let i=0;i<5;i++){S(1,[w-5,100+i*10],[w-13,96+i*10,w-13,106+i*10,w-5,104+i*10])}g.restore()}at(0,16,Math.PI,()=>fleur(1.15))},1,1);
+  arch(T+8,1);g.save();g.translate(0,T+B);g.scale(1,-1);arch(T+8,1);g.restore();for(const x of[L+13.5,Rr-13.5])for(let y=T+168;y<B-164;y+=17){at(x,y,0,()=>{at(0,0,Math.PI/4,()=>{g.lineWidth=.9;g.strokeRect(-3.4,-3.4,6.8,6.8)});dot(0,0,1)})}},
+ // vellum with a painted garland
+ ivory(){rect(0,1);rect(3,2.2);rect(22,.8);along(12.5,30,(k,s)=>{const h=s/2,m=k%2?1:-1;S(1.1,[-h,0],[-h/2,-6*m,-h/3,-6*m,0,0],[h/3,6*m,h/2,6*m,h,0]);at(0,-3.4*m,0,()=>{for(let i=0;i<6;i++)at(0,0,i*Math.PI/3,()=>petal(4.6,1.5));});leaf(-8,-4*m,-.6*m,8,2*m);leaf(6,4*m,.6*m,8,-2*m);dot(-11,3.2*m,.9);dot(11,-3.2*m,.9)},22);corners(12.5,()=>{g.lineWidth=1;g.strokeRect(-9,-9,18,18);for(let i=0;i<8;i++)at(0,0,i*Math.PI/4,()=>petal(7.6,2));});
+  corners(27,()=>{S(1,[0,30],[14,28,28,14,30,0]);at(9,9,Math.PI*.75,()=>{petal(24,4.4);for(const q of[.6,-.6])at(0,0,q,()=>petal(18,3.4))});dot(4,22,1.1);dot(22,4,1.1);dot(24,24,1.2)})},
+ // rococo roses
+ rose(){rect(0,1.4);along(4.6,7.2,()=>{g.lineWidth=.9;g.beginPath();g.arc(0,0,2.9,Math.PI,2*Math.PI);g.stroke()},3);rect(8,.7);
+  const rs=r=>{for(let i=0;i<5;i++)at(0,0,i*2*Math.PI/5,()=>{g.lineWidth=1;g.beginPath();g.ellipse(0,-r*.62,r*.46,r*.42,0,0,7);g.stroke()});g.lineWidth=.9;g.beginPath();for(let i=0;i<40;i++){const a=i*.36,q=r*.42*(i/40);i?g.lineTo(q*Math.cos(a),q*Math.sin(a)):g.moveTo(0,0)}g.stroke()};
+  corners(12,()=>{at(18,18,0,()=>rs(13));for(const m of[0,1]){g.save();if(m){g.rotate(Math.PI/2);g.scale(1,-1)}at(34,14,0,()=>scroll(11,1.4,1.9,.8));S(1.6,[30,10],[48,-1,62,4,74,12],[82,17,92,14,90,8],[88,4,83,6,85,10]);leaf(44,5,-.2,14,-3.6);leaf(60,6,.7,13,3.4);leaf(74,12,-.5,12,3);at(98,8,0,()=>rs(5.4));S(1,[104,7],[114,2,122,3,132,6]);leaf(112,4,.4,9,2.2);dot(136,6.5,1.3);g.restore()}leaf(28,28,.78,17,4.5)});
+  for(const x of[1,-1])at(x>0?L+12:Rr-12,cy,x>0?Math.PI/2:-Math.PI/2,()=>{at(0,-9,0,()=>rs(8));for(const m of[1,-1]){g.save();g.scale(m,1);S(1.5,[8,-6],[22,-16,32,-4,44,-5],[52,-6,50,-13,45,-10]);leaf(18,-9,-.6,11,2.8);leaf(28,-6,.3,11,-2.6);g.restore()}})},
+ // peacock scales
+ peacock(){rect(0,1.6);rect(24,1.6);rect(27,.6);const f=r=>{g.lineWidth=1;g.beginPath();g.arc(0,0,r,Math.PI,2*Math.PI);g.stroke();g.lineWidth=.7;g.beginPath();g.arc(0,0,r*.62,Math.PI,2*Math.PI);g.stroke();dot(0,-r*.24,r*.2)};along(24,16.4,()=>{f(7.9)},24);along(15.6,16.4,(k,s)=>{at(-s/2,0,0,()=>f(7.9))},24);along(7.4,16.4,()=>{f(6.6)},24);
+  corners(0,()=>{at(12,12,-Math.PI/4+Math.PI,()=>{});g.lineWidth=1.2;g.strokeRect(3,3,18,18);at(12,12,0,()=>star(7.4,3,8))});
+  corners(30,()=>{for(let i=0;i<5;i++)at(0,0,Math.PI/2+.12+i*.335,()=>{const l=i%2?42:52;S(1,[0,-3],['L',0,-l+12]);g.lineWidth=1.1;g.beginPath();g.ellipse(0,-l+6,4.6,7,0,0,7);g.stroke();dot(0,-l+5,2.1);for(let j=0;j<4;j++){S(.7,[0,-12-j*6],[3,-15-j*6,4,-17-j*6,4.4,-19-j*6]);S(.7,[0,-12-j*6],[-3,-15-j*6,-4,-17-j*6,-4.4,-19-j*6])}})})},
+ // interlace
+ coffee(){rect(0,1.8);rect(23,1.8);const per=20;const run=(x0,y0,len,ver)=>{const n=Math.round(len/per);const p=len/n;for(let st=0;st<2;st++){const s=st?-1:1;for(let k=0;k<n*2;k++){const over=(k+st)%2==0;g.save();const N=14;const P=i=>{const t=(k+i/N)/2*p;const y=s*6.6*Math.sin(Math.PI*2*(k+i/N)/2);return ver?[x0+y,y0+t]:[x0+t,y0+y]};const seg=(w,a,b)=>{g.lineWidth=w;g.lineCap='butt';g.beginPath();for(let i=a;i<=b;i++)i==a?g.moveTo(...P(i)):g.lineTo(...P(i));g.stroke()};
+    const a=over?0:2.2,b=N-(over?0:2.2);g.lineCap='butt';for(const o of[-1.7,1.7]){g.lineWidth=.95;g.beginPath();for(let i=0;i<=20;i++){const q=a+(b-a)*i/20;const A=P(q),C=P(q+.05);const d=Math.hypot(C[0]-A[0],C[1]-A[1]);const nx=-(C[1]-A[1])/d*o,ny=(C[0]-A[0])/d*o;i?g.lineTo(A[0]+nx,A[1]+ny):g.moveTo(A[0]+nx,A[1]+ny)}g.stroke()}g.restore()}}};
+  const i=11.5;run(L+23,T+i,Rr-L-46,0);run(L+23,B-i,Rr-L-46,0);run(L+i,T+23,B-T-46,1);run(Rr-i,T+23,B-T-46,1);
+  corners(11.5,()=>{for(let k=0;k<4;k++)at(0,0,k*Math.PI/2,()=>{g.lineWidth=1;g.beginPath();g.ellipse(0,-4.6,2.7,4.6,0,0,7);g.stroke()});g.lineWidth=1;g.strokeRect(-10,-10,20,20)});
+  corners(29,()=>{for(const m of[0,1]){g.save();if(m){g.rotate(Math.PI/2);g.scale(1,-1)}S(1.9,[6,6],[24,2,40,4,58,3],[72,2,80,8,76,14],[72,19,64,16,67,11]);S(1.5,[20,4],[30,14,44,20,46,12],[47,7,40,6,39,11]);leaf(50,4,.55,15,3.6);leaf(33,4,-.0+.95,12,3);dot(84,7,1.6);dot(90,6,1);g.restore()}at(9,9,Math.PI*.75,()=>{g.rotate(0);petal(34,6);at(0,-4,.55,()=>petal(26,4.4));at(0,-4,-.55,()=>petal(26,4.4))});dot(6,6,2.6)});
+  for(const y of[T+27,B-27])at(cx,y,y<cy?Math.PI:0,()=>{fleur(1.5);S(1.3,[-46,-1],[-30,-1,-22,-9,-13,-5]);S(1.3,[46,-1],[30,-1,22,-9,13,-5]);dot(-50,-1,1.4);dot(50,-1,1.4)});
+  for(const x of[1,-1])at(x>0?L+27:Rr-27,cy,x>0?Math.PI/2:-Math.PI/2,()=>{fleur(1.3);S(1.3,[-46,-1],[-30,-1,-22,-9,-12,-5]);S(1.3,[46,-1],[30,-1,22,-9,12,-5]);dot(-50,-1,1.4);dot(50,-1,1.4)})},
+};
+K[kind]();
+</script>

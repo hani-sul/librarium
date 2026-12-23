@@ -137,7 +137,7 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
                     .semantics { onClick(toggleText) { bar = !bar; true } },
             ) {
                 when (opened) {
-                    is PdfPages -> PdfReader(opened, book, rtl, settings.night, place, { model.savePosition(id, it) }) { bar = !bar }
+                    is PdfPages -> PdfReader(opened, book, rtl, settings.night, settings.fontScale, place, { model.savePosition(id, it) }) { bar = !bar }
                     is EpubBook -> EpubReader(opened, book, rtl, settings, place, { model.savePosition(id, it) }, { model.closeReader() }) { bar = !bar }
                 }
             }
@@ -146,7 +146,7 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
                 bar, Modifier.align(Alignment.BottomCenter),
                 enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
             ) {
-                Bar(place, book.format == Format.EPUB, rtl, direction, settings, model)
+                Bar(place, rtl, direction, settings, model)
             }
         }
     }
@@ -163,7 +163,7 @@ private fun readsRtl(book: Book, opened: AutoCloseable): Boolean {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Bar(place: Place, canResize: Boolean, rtl: Boolean, direction: LayoutDirection, settings: Settings, model: AppModel) {
+private fun Bar(place: Place, rtl: Boolean, direction: LayoutDirection, settings: Settings, model: AppModel) {
     var sizing by remember { mutableStateOf(false) }
     val ink = inkColor(settings.night)
     val back = if (settings.night) Color(0xFF2C1F15) else Color(0xFFE6D3AC)
@@ -171,7 +171,7 @@ private fun Bar(place: Place, canResize: Boolean, rtl: Boolean, direction: Layou
         Modifier.fillMaxWidth().background(back).clickable(enabled = false) {}.navigationBarsPadding().padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (sizing && canResize) FontSizeControl(settings.fontScale) { s -> model.update { it.copy(fontScale = s) } }
+        if (sizing) FontSizeControl(settings.fontScale) { s -> model.update { it.copy(fontScale = s) } }
         Row(Modifier.fillMaxWidth().height(60.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             val backText = stringResource(R.string.back)
             Canvas(Modifier.size(48.dp).clickable(role = Role.Button) { model.closeReader() }.semantics { contentDescription = backText }.padding(15.dp)) {
@@ -183,13 +183,11 @@ private fun Bar(place: Place, canResize: Boolean, rtl: Boolean, direction: Layou
                 for ((a, b) in listOf(Offset(near, y) to Offset(far, y), Offset(near, y) to Offset(bend, size.height * .12f), Offset(near, y) to Offset(bend, size.height * .88f)))
                     drawLine(ink, a, b, 2.dp.toPx(), StrokeCap.Round)
             }
-            if (canResize) {
-                val sizeText = stringResource(R.string.font_size)
-                Box(
-                    Modifier.size(48.dp).clickable(role = Role.Button) { sizing = !sizing }.semantics { contentDescription = sizeText },
-                    contentAlignment = Alignment.Center,
-                ) { Words(if (direction == LayoutDirection.Rtl) "أأ" else "Aa", size = 23.sp, bold = true, color = ink) }
-            }
+            val sizeText = stringResource(R.string.font_size)
+            Box(
+                Modifier.size(48.dp).clickable(role = Role.Button) { sizing = !sizing }.semantics { contentDescription = sizeText },
+                contentAlignment = Alignment.Center,
+            ) { Words(if (direction == LayoutDirection.Rtl) "أأ" else "Aa", size = 23.sp, bold = true, color = ink) }
             var dragging by remember { mutableStateOf<Float?>(null) }
             val progressText = stringResource(R.string.progress)
             CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {

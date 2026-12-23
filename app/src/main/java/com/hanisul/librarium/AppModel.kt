@@ -83,6 +83,9 @@ sealed interface Sheet {
     data object Settings : Sheet
     data class BookMenu(val id: String) : Sheet
     data object Watch : Sheet
+    data object EmptyShelves : Sheet
+    data object Plaque : Sheet
+    data object Guide : Sheet
     data class Busy(@param:StringRes val text: Int) : Sheet
     data class Message(val notes: List<Note>) : Sheet
 }
@@ -236,11 +239,41 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
                 val result = withContext(Dispatchers.IO) { app.fileLock.withLock { app.vault.remove(book) } }
                 book.originalUri?.let(app.files::releaseUri)
                 if (book.format == Format.EPUB) forgetWebData()
-                if (result == Returned.TO_DOWNLOADS) Note.Text(R.string.note_to_downloads, book.title) else null
+                went(result, book)
             } catch (e: Exception) {
                 Note.Text(R.string.err_return, book.title)
             }
             sheet = note?.let { Sheet.Message(listOf(it)) }
+        }
+    }
+
+    private fun went(result: Returned, book: Book): Note? = when (result) {
+        Returned.TO_DOWNLOADS -> Note.Text(R.string.note_to_downloads, book.title)
+        Returned.PLACE_LOST -> Note.Text(R.string.note_place_lost, book.title)
+        else -> null
+    }
+
+    /** Takes every book off the shelves and puts its file back where it came from. */
+    fun deleteAll() {
+        if (!app.files.hasAccess()) { sheet = Sheet.Permission(thenPick = false); return }
+        sheet = Sheet.Busy(R.string.busy_returning_all)
+        app.scope.launch {
+            val notes = mutableListOf<Note>()
+            var gone = 0
+            withContext(Dispatchers.IO) {
+                app.fileLock.withLock {
+                    for (book in dao.books()) try {
+                        went(app.vault.remove(book), book)?.let { notes += it }
+                        book.originalUri?.let(app.files::releaseUri)
+                        gone++
+                    } catch (e: Exception) {
+                        notes += Note.Text(R.string.err_return, book.title)
+                    }
+                }
+            }
+            forgetWebData()
+            if (gone > 0) notes.add(0, Note.Count(R.plurals.all_returned, gone))
+            sheet = notes.takeIf { it.isNotEmpty() }?.let { Sheet.Message(it) }
         }
     }
 
