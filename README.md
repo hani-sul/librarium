@@ -4,7 +4,9 @@
 
 **مكتبة فيكتورية لكتبك على أندرويد · A Victorian library for your books, on Android**
 
-![Librarium](docs/media/film.webp)
+https://github.com/user-attachments/assets/aa7ee148-ab2f-4972-b62a-ef043ddb330d
+
+[مشاهدة · View](https://github.com/user-attachments/assets/aa7ee148-ab2f-4972-b62a-ef043ddb330d) &nbsp;|&nbsp; [تحميل · Download](https://github.com/hani-sul/librarium/raw/main/docs/media/librarium.mp4)
 
 </div>
 
