@@ -3,6 +3,20 @@
 الأحدث أولًا. قسم كل إصدار يظهر كما هو في صفحة Releases وفي ورقة التحديث داخل التطبيق.
 Newest first. Each version's part is shown as it is in Releases and on the app's update sheet.
 
+## صفحة المشروع · Project page — 2026-12-23
+
+لا تغيير في التطبيق. No change in the app.
+
+### العربية
+
+- مشغّل للفيديو بالصوت تحت الصورة المتحركة، ومعه رابطا المشاهدة والتحميل.
+- تنزيل التطبيق من قسم Releases فقط.
+
+### English
+
+- A player for the film, with sound, under the moving picture, with links to view and download it.
+- The app is downloaded from Releases only.
+
 ## 1.5 — 2026-12-23
 
 ### العربية
