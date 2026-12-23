@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hanisul.librarium.reader.READER_TAG
@@ -62,6 +65,7 @@ class MainActivity : FragmentActivity() {
 
         val clear = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
+        hideStatusBar()
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         // The window takes its direction from the phone's language, not from the one chosen here.
         window.decorView.layoutDirection = android.text.TextUtils.getLayoutDirectionFromLocale(resources.configuration.locales[0])
@@ -93,13 +97,24 @@ class MainActivity : FragmentActivity() {
         outState.putBoolean("thenPick", thenPick)
     }
 
+    /** The phone's clock and notices have no place in the room; a swipe from the top still brings them for a moment. */
+    private fun hideStatusBar() = WindowCompat.getInsetsController(window, window.decorView).run {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.statusBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideStatusBar()
+    }
+
     override fun onUserInteraction() = touched()
     fun touched() { lastTouch = SystemClock.elapsedRealtime() }
     fun idleMillis() = SystemClock.elapsedRealtime() - lastTouch
 
     private fun pick() {
         model.sheet = null
-        runCatching { picker.launch(arrayOf("application/pdf", "application/epub+zip", "application/octet-stream")) }
+        runCatching { picker.launch(arrayOf("application/pdf", "application/epub+zip", "text/plain", "application/vnd.comicbook+zip", "application/x-cbz", "application/octet-stream")) }
     }
 
     private fun askAccess(thenPick: Boolean) {

@@ -14,7 +14,15 @@ import androidx.room.Transaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-enum class Format(val ext: String) { PDF("pdf"), EPUB("epub") }
+enum class Format(val ext: String) {
+    PDF("pdf"), EPUB("epub"), CBZ("cbz"), TXT("txt");
+
+    /** Text that is laid out anew at any letter size; the others are pictures of pages. */
+    val flows get() = this == EPUB || this == TXT
+}
+
+const val FROM_RIGHT = "rtl"
+const val FROM_LEFT = "ltr"
 
 @Entity
 data class Book(
@@ -24,8 +32,9 @@ data class Book(
     val cover: Int,
     val addedAt: Long,
     val lastReadAt: Long? = null,
-    /** Readium locator JSON for EPUB, page index for PDF. */
+    /** Readium locator JSON for EPUB and TXT, page index for PDF and CBZ. */
     val position: String? = null,
+    /** As the file declares it. For CBZ, the side its pages turn from: [FROM_RIGHT] or [FROM_LEFT]. */
     val language: String? = null,
     val originalName: String,
     val originalPath: String? = null,
@@ -70,6 +79,7 @@ interface LibraryDao {
     @Query("UPDATE Book SET cover = :cover WHERE id = :id") suspend fun setCover(id: String, cover: Int)
     @Query("UPDATE Book SET moved = :moved WHERE id = :id") suspend fun setMoved(id: String, moved: Boolean)
     @Query("UPDATE Book SET lastReadAt = :at WHERE id = :id") suspend fun setLastRead(id: String, at: Long)
+    @Query("UPDATE Book SET language = :language WHERE id = :id") suspend fun setLanguage(id: String, language: String)
     @Query("UPDATE Book SET position = :position WHERE id = :id") suspend fun setPosition(id: String, position: String)
 
     @Query("SELECT * FROM Job") suspend fun jobs(): List<Job>

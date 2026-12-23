@@ -1,6 +1,6 @@
 # Sounds
 
-`tools/make_sounds.py` makes every file in `app/src/main/res/raw`. The window and the bust's gear are synthesised; the others are cut and mixed from the recordings in `tools/recordings`:
+`tools/make_sounds.py` makes every file in `app/src/main/res/raw`. The opening window and the bust's gear are synthesised; the others are cut and mixed from the recordings in `tools/recordings`:
 
 | Recording | From | Licence |
 | --- | --- | --- |

@@ -29,7 +29,13 @@ import com.hanisul.librarium.room.RoomGeometry
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -84,6 +91,7 @@ const val KOFI = "https://ko-fi.com/hanisul/5"
 const val SIGNATURE = "https://x.com/hany_sul"
 val FONT_RANGE = .7f..2.5f
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SheetHost(model: AppModel, books: List<Book>, settings: Settings, doors: Doors) {
     val current = model.sheet.takeUnless { it is Sheet.Watch }
@@ -122,7 +130,7 @@ fun SheetHost(model: AppModel, books: List<Book>, settings: Settings, doors: Doo
     )
     Box(
         Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (if (sheet.fromWindow) .35f else .5f) * show.value) }
-            .systemBarsPadding().imePadding().padding(18.dp)
+            .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)).imePadding().padding(18.dp)
             // Hangs just under the open window, unless the keyboard needs the room.
             .padding(top = if (sheet.fromWindow && !typing) windowBottom else 0.dp),
         contentAlignment = if (sheet.fromWindow) Alignment.TopCenter else Alignment.Center,
@@ -219,7 +227,7 @@ private fun NamingSheet(model: AppModel, sheet: Sheet.Naming, close: () -> Unit)
 private fun SettingsSheet(model: AppModel, settings: Settings, doors: Doors) {
     Heading(stringResource(R.string.settings))
     Words(stringResource(R.string.font_size), bold = true)
-    FontSizeControl(settings.fontScale) { s -> model.update { it.copy(fontScale = s) } }
+    FontSizeControl(settings.fontScale, plain = true) { s -> model.update { it.copy(fontScale = s) } }
     Flourish()
     val language = Language.shown(LocalContext.current)
     // Named in both languages, so whoever needs it can find it.
@@ -248,23 +256,38 @@ private fun SettingsSheet(model: AppModel, settings: Settings, doors: Doors) {
     Flourish()
     Words(stringResource(R.string.backup), bold = true)
     Row(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(14.dp)) {
-        BrassButton(stringResource(R.string.backup_save), onClick = doors.saveBackup)
-        BrassButton(stringResource(R.string.backup_restore), onClick = doors.restoreBackup)
+        InkButton(stringResource(R.string.backup_save), onClick = doors.saveBackup)
+        InkButton(stringResource(R.string.backup_restore), onClick = doors.restoreBackup)
     }
     Flourish()
     Choice(stringResource(R.string.guide)) { model.sheet = Sheet.Guide }
     Flourish()
     BrassButton(stringResource(R.string.support), Modifier.padding(top = 4.dp)) { doors.link(KOFI) }
-    Choice(stringResource(R.string.signature), color = FadedInk) { doors.link(SIGNATURE) }
+    Row(
+        Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button) { doors.link(SIGNATURE) }.padding(horizontal = 10.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        val context = LocalContext.current
+        val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+        Words(stringResource(R.string.version, version), size = 14.sp, color = FadedInk, maxLines = 1)
+        Words("\u2066© 2026\u2069", size = 14.sp, color = FadedInk, maxLines = 1)
+        Words(stringResource(R.string.signature), size = 14.sp, bold = true, maxLines = 1, line = TextDecoration.Underline)
+    }
 }
 
 @Composable
-fun FontSizeControl(scale: Float, onChange: (Float) -> Unit) {
+fun FontSizeControl(scale: Float, plain: Boolean = false, ink: Color = Ink, onChange: (Float) -> Unit) {
     fun step(by: Float) = onChange((Math.round((scale + by) * 10) / 10f).coerceIn(FONT_RANGE))
     Row(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        BrassButton("−", enabled = scale > FONT_RANGE.start, description = stringResource(R.string.smaller)) { step(-.1f) }
-        Words("${Math.round(scale * 100)}%")
-        BrassButton("+", enabled = scale < FONT_RANGE.endInclusive, description = stringResource(R.string.larger)) { step(.1f) }
+        val smaller = stringResource(R.string.smaller)
+        val larger = stringResource(R.string.larger)
+        val less = scale > FONT_RANGE.start
+        val more = scale < FONT_RANGE.endInclusive
+        if (plain) InkButton("−", enabled = less, description = smaller, size = 27.sp) { step(-.1f) }
+        else BrassButton("−", enabled = less, description = smaller) { step(-.1f) }
+        Words("${Math.round(scale * 100)}%", color = ink)
+        if (plain) InkButton("+", enabled = more, description = larger, size = 27.sp) { step(.1f) }
+        else BrassButton("+", enabled = more, description = larger) { step(.1f) }
     }
 }
 
@@ -355,7 +378,7 @@ private fun GuideSheet(back: () -> Unit) {
         Words(stringResource(text), Modifier.padding(bottom = 6.dp), size = 17.sp, color = FadedInk)
     }
     Spacer(Modifier.height(8.dp))
-    BrassButton(stringResource(R.string.back), onClick = back)
+    InkButton(stringResource(R.string.back), onClick = back)
 }
 
 @Composable
@@ -376,9 +399,11 @@ private fun MessageSheet(notes: List<Note>, close: () -> Unit) {
     BrassButton(stringResource(R.string.ok), onClick = close)
 }
 
+/** Side by side; with very large letters the second goes below the first rather than breaking its word. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Buttons(yes: String, onYes: () -> Unit, onNo: () -> Unit, enabled: Boolean = true) =
-    Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(16.dp)) {
+    FlowRow(Modifier.padding(top = 6.dp), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(10.dp)) {
         BrassButton(yes, enabled = enabled, onClick = onYes)
         BrassButton(stringResource(R.string.cancel), onClick = onNo)
     }

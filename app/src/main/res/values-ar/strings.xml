@@ -66,7 +66,7 @@
     <string name="busy_restore">نسترجع النسخة…</string>
     <string name="err_corrupt">الملف «%1$s» تالف ولا يمكن فتحه.</string>
     <string name="err_protected">الملف «%1$s» محمي بكلمة مرور أو قفل ولا يمكن فتحه.</string>
-    <string name="err_unsupported">الملف «%1$s» ليس كتاب PDF أو EPUB.</string>
+    <string name="err_unsupported">الملف «%1$s» ليس من الصيغ المدعومة: PDF وEPUB وCBZ وTXT.</string>
     <string name="err_unreadable">تعذرت قراءة الملف «%1$s».</string>
     <string name="err_move">تعذر نقل «%1$s». الأصل باقٍ في مكانه كما هو.</string>
     <string name="err_space">لا توجد مساحة كافية لنقل «%1$s». الأصل باقٍ في مكانه كما هو.</string>
@@ -139,7 +139,7 @@
     <string name="guide_book">كتاب على الرف</string>
     <string name="guide_book_text">اضغطه ليقترب، ثم اضغطه مرة ثانية ليُفتح. اضغط خارجه ليرجع إلى الرف. واضغط عليه مطولًا لتغيير اسمه أو غلافه، أو لحذفه وإرجاع ملفه إلى مكانه.</string>
     <string name="guide_shelf">الرفوف</string>
-    <string name="guide_shelf_text">اسحب الرف يمينًا أو يسارًا لترى بقية كتبه. كل رف يتحرك وحده.</string>
+    <string name="guide_shelf_text">ضع إصبعك على وسط الرف، عند الكتب، ثم اسحبه يمينًا أو يسارًا لترى بقية كتبه. لا تبدأ السحب من حافة الشاشة. وكل رف يتحرك وحده.</string>
     <string name="guide_notebook">الدفتر المفتوح</string>
     <string name="guide_notebook_text">اضغطه لتكمل آخر كتاب كنت تقرؤه.</string>
     <string name="guide_lamp">المصباح</string>
@@ -153,7 +153,10 @@
     <string name="guide_statue">التمثال</string>
     <string name="guide_statue_text">اضغطه للإعدادات: حجم الخط واللغة والأصوات والنسخة الاحتياطية.</string>
     <string name="guide_reading">أثناء القراءة</string>
-    <string name="guide_reading_text">اسحب لتقليب الصفحة. واضغط وسط الصفحة ليظهر الشريط، ومنه ترجع أو تغيّر حجم الخط أو تتنقل في الكتاب. وفي كتب PDF اضغط مرتين أو باعد بإصبعين للتكبير.</string>
+    <string name="guide_reading_text">اسحب لتقليب الصفحة. واضغط وسط الصفحة ليظهر الشريط، ومنه ترجع أو تتنقل في الكتاب أو تغيّر حجم الخط في كتب EPUB وTXT. وفي كتب PDF وCBZ اضغط مرتين أو باعد بإصبعين للتكبير. وفي شريط CBZ زر السهم لتغيير جهة بداية الصفحات.</string>
     <string name="guide_crow">كل خمس دقائق</string>
     <string name="guide_crow_text">يحط غراب على النافذة قليلًا، ويهرب إذا فتحتها. ويرمش المصباح أحيانًا كما كانت الكهرباء قديمًا.</string>
+    <string name="version">الإصدار %1$s</string>
+    <string name="turns_from_right">الصفحات تبدأ من اليمين. اضغط لتبدأ من اليسار</string>
+    <string name="turns_from_left">الصفحات تبدأ من اليسار. اضغط لتبدأ من اليمين</string>
 </resources>

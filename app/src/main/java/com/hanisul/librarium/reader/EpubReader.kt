@@ -33,6 +33,8 @@ import androidx.fragment.app.FragmentManager
 import com.hanisul.librarium.MainActivity
 import com.hanisul.librarium.data.Book
 import com.hanisul.librarium.data.Settings
+import com.hanisul.librarium.data.isRtl
+import com.hanisul.librarium.data.letters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -50,11 +52,34 @@ import org.readium.r2.shared.publication.epub.EpubLayout
 import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.publication.services.locateProgression
 import org.readium.r2.shared.util.AbsoluteUrl
+import java.io.File
 import kotlin.math.roundToInt
 
-class EpubBook(val publication: Publication) : AutoCloseable {
-    override fun close() = publication.close()
+/** [rtl] is the side the pages turn from; [dressed] is a temporary file behind the book, removed with it. */
+class EpubBook(val publication: Publication, val rtl: Boolean, private val dressed: File? = null) : AutoCloseable {
+    override fun close() { publication.close(); dressed?.delete() }
 }
+
+/**
+ * Books often declare the wrong language, or none, so the text itself is asked first: whichever script most of the
+ * opening chapters is written in.
+ */
+suspend fun readsRtl(publication: Publication, book: Book): Boolean {
+    var right = 0
+    var left = 0
+    for (link in publication.readingOrder.take(12)) {
+        val html = publication.get(link)?.let { page -> page.read().getOrNull().also { page.close() } }?.let { String(it) } ?: continue
+        val (r, l) = letters(html.substringAfter("<body").replace(NOT_TEXT, " "))
+        right += r
+        left += l
+        if (right + left > 3000) break
+    }
+    if (right + left >= 40) return right > left
+    val language = book.language?.substringBefore('-')?.lowercase()
+    return isRtl(book.title) || language in setOf("ar", "ara", "fa", "fas", "per", "ur", "urd", "he", "heb", "ps", "ckb", "ug", "yi", "sd", "dv")
+}
+
+private val NOT_TEXT = Regex("<(style|script)\\b.*?</\\1>|<[^>]*>|&[#\\w]+;", RegexOption.DOT_MATCHES_ALL)
 
 @OptIn(ExperimentalReadiumApi::class)
 private fun preferences(settings: Settings, rtl: Boolean) = EpubPreferences(
@@ -111,11 +136,11 @@ private class SturdyClient(private val inner: WebViewClient, private val onGone:
 }
 
 @Composable
-fun EpubReader(book: EpubBook, record: Book, rtl: Boolean, settings: Settings, place: Place, save: (String) -> Unit, onFail: () -> Unit, onCenterTap: () -> Unit) {
+fun EpubReader(book: EpubBook, record: Book, settings: Settings, place: Place, save: (String) -> Unit, onFail: () -> Unit, onCenterTap: () -> Unit) {
     var position by remember { mutableStateOf(record.position) }
     var falls by remember { mutableIntStateOf(0) }
     key(falls) {
-        EpubPages(book, position, rtl, settings, place, { position = it; save(it) }, { if (falls < 3) falls++ else onFail() }, onCenterTap)
+        EpubPages(book, position, book.rtl, settings, place, { position = it; save(it) }, { if (falls < 3) falls++ else onFail() }, onCenterTap)
     }
 }
 

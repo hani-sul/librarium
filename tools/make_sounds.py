@@ -1,4 +1,4 @@
-# Makes every sound of the room. The window and the gear are synthesised; the rest is cut and mixed from the free
+# Makes every sound of the room. The opening window and the gear are synthesised; the rest is cut and mixed from the free
 # recordings in tools/recordings (sources and licences: docs/SOUNDS.md).
 # Usage: python3 tools/make_sounds.py app/src/main/res/raw
 import numpy as np, sys, subprocess, os
@@ -84,3 +84,7 @@ save('tick',y,.5,loop=True)
 # 10 crow, wings
 save('crow',room(warm(rec('crow-caw.mp3',0,1.45,.95),4200),.25),.26)
 save('wings',room(shape(warm(rec('wings-flap.mp3',.05,1.5,.9),5000),[0,.05,.8,1.6],[0,1,.8,0]),.2),.36)
+# 11 window_close: the leaves swing home and meet with a small wooden knock, the old latch dropping behind them
+swing=shape(warm(rec('door-creak.wav',.3,.62,1.25),3000),[0,.04,.16,.25],[0,1,.7,0])
+knock=warm(rec('door-close-1.wav',.17,.6,1.12),2600); latch=warm(shape(rec('Switch-Breaker-Household.ogg',.09,.3,1.1),[0,.1,.19],[1,.6,0]),4200)
+save('window_close',room(mix(.62,(0,.6,swing),(.20,.8,knock),(.27,.20,latch)),.2,.2),.42)

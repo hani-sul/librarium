@@ -16,6 +16,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.system.Os
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.isRestricted
 import org.readium.r2.shared.util.asset.AssetRetriever
@@ -34,6 +35,7 @@ class BookFault(val fault: Fault, val name: String, cause: Throwable? = null) : 
 /** Everything that deals with files as Android hands them to us. */
 class Files(private val context: Context) {
     private val incoming = File(context.cacheDir, "incoming")
+    private val dressed = File(context.cacheDir, "reading")
     private val resolver = context.contentResolver
 
     fun hasAccess(): Boolean = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
@@ -58,8 +60,8 @@ class Files(private val context: Context) {
                 runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }
             val file = path ?: cached!!
-            val format = formatOf(file) ?: throw BookFault(Fault.UNSUPPORTED, name)
-            var title: String?
+            val format = formatOf(file, path?.name ?: name) ?: throw BookFault(Fault.UNSUPPORTED, name)
+            var title: String? = null
             var language: String? = null
             when (format) {
                 Format.PDF -> {
@@ -71,6 +73,8 @@ class Files(private val context: Context) {
                     language = it.metadata.languages.firstOrNull()
                     it.close()
                 }
+                Format.CBZ -> openComic(file, name).use { language = it.turnsFrom(titleFromName(path?.name ?: name)) }
+                Format.TXT -> if (PlainText.read(file).isBlank()) throw BookFault(Fault.CORRUPT, name)
             }
             val realName = path?.name ?: name.let { if (it.contains('.')) it else "$it.${format.ext}" }.replace('/', '_')
             return Draft(
@@ -85,18 +89,43 @@ class Files(private val context: Context) {
 
     fun discard(draft: Draft) { draft.cached?.delete() }
 
-    private fun formatOf(file: File): Format? {
+    private fun formatOf(file: File, name: String): Format? {
         val head = ByteArray(1024)
         val n = file.inputStream().use { it.read(head) }
+        val named = Format.entries.find { it.ext.equals(name.substringAfterLast('.', ""), true) }
+        // Plain text has no mark of its own, so there the name decides, unless what is inside is clearly not text.
+        if (named == Format.TXT) return named.takeIf { n <= 0 || PlainText.looksLikeText(head.copyOf(n)) }
         if (n < 4) return null
         val text = String(head, 0, n, Charsets.ISO_8859_1)
         return when {
             "%PDF-" in text -> Format.PDF
-            text.startsWith("PK") -> Format.EPUB
+            text.startsWith("PK") -> if (named == Format.CBZ) Format.CBZ else Format.EPUB
+            // Other archives under a comic's name.
+            text.startsWith("Rar!") || text.startsWith("7z\u00bc\u00af") -> null
             // Damaged beyond recognition: go by the name so the message is about damage, not type.
-            else -> Format.entries.find { it.ext.equals(file.extension, true) }
+            else -> named
         }
     }
+
+    fun openComic(file: File, name: String): Comic = try { Comic(file) } catch (e: IOException) {
+        throw BookFault(if (Comic.isLocked(file)) Fault.PROTECTED else Fault.CORRUPT, name, e)
+    }
+
+    /** A plain text book, dressed as an EPUB for as long as it is open. The dressed copy goes when the book is closed. */
+    suspend fun openText(file: File, name: String, title: String): Pair<Publication, File> {
+        clearReading()
+        dressed.mkdirs()
+        val epub = File(dressed, "${UUID.randomUUID()}.epub")
+        try {
+            epub.outputStream().use { PlainText.toEpub(PlainText.read(file), title, it) }
+            return openEpub(epub, name) to epub
+        } catch (e: Exception) {
+            epub.delete()
+            throw if (e is BookFault || e is CancellationException) e else BookFault(Fault.CORRUPT, name, e)
+        }
+    }
+
+    fun clearReading() { dressed.deleteRecursively() }
 
     fun openPdf(file: File, name: String): PdfRenderer {
         val fd = try { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) } catch (e: IOException) { throw BookFault(Fault.UNREADABLE, name, e) }

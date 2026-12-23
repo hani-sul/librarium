@@ -139,6 +139,18 @@ class RoomTest {
         rule.onNodeWithContentDescription(part(1, 1, 3)).assertExists()
         rule.onNodeWithContentDescription(part(3, 1, 2)).assertExists()
         shot("page2")
+        // Pulled the other way from its first part, a shelf brings its last, and then goes on to the one before.
+        for (n in listOf(3, 2)) {
+            rule.onNodeWithContentDescription(part(1, n % 3 + 1, 3)).performTouchInput {
+                down(centerRight); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(-width * .08f, 0f), 16) }; up()
+            }
+            settle()
+            rule.onNodeWithContentDescription(part(1, n, 3)).assertExists()
+        }
+        shot("page_left")
+        rule.runOnUiThread { model().highlighted = "b0" }
+        settle()
+        rule.onNodeWithContentDescription(part(1, 1, 3)).assertExists()
         rule.onNodeWithContentDescription("النافذة: إضافة كتاب، بحث، ترتيب").performClick()
         settle()
         rule.onNodeWithText("البحث").performClick()
@@ -170,6 +182,14 @@ class RoomTest {
         shot("midnight_dark")
         rule.onNodeWithContentDescription("النافذة: إضافة كتاب، بحث، ترتيب").performClick()
         shot("midnight_window")
+    }
+
+    @Test @Config(sdk = [34], qualifiers = "en-w360dp-h780dp-480dpi") fun english() {
+        shelve(3)
+        rule.runOnUiThread { model().sheet = Sheet.EmptyShelves }
+        shot("en_cigar")
+        rule.runOnUiThread { model().sheet = Sheet.Settings }
+        shot("en_settings")
     }
 
     @Test fun plaqueCigarAndGuide() {

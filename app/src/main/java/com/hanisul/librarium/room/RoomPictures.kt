@@ -26,6 +26,8 @@ class RoomPictures(context: Context, art: BookArt, val bookWidth: Int) {
     val gear: Piece
     val notebook: Piece
     val watch: Piece
+    /** The same watch drawn large, for when it comes to the eye. */
+    val watchClose: ImageBitmap
     val shadowMargin = (bookWidth * .2f).roundToInt()
     val shadow: ImageBitmap = art.shadow(bookWidth, shadowMargin).asImageBitmap()
 
@@ -55,6 +57,7 @@ class RoomPictures(context: Context, art: BookArt, val bookWidth: Int) {
         }
         notebook = cut(g.notebookPath(), RectF(g.notebook))
         watch = cut(g.watchPath(), g.watchBox)
+        watchClose = BitmapFactory.decodeResource(context.resources, R.drawable.watch_close, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap()
         room = source.asImageBitmap()
         room.prepareToDraw()
     }

@@ -6,7 +6,7 @@ import android.media.AudioManager
 import android.media.SoundPool
 
 enum class Sound(val res: Int) {
-    SHELF_MOVE(R.raw.shelf_move), SHELF_STOP(R.raw.shelf_stop), WINDOW(R.raw.window), GEAR(R.raw.gear),
+    SHELF_MOVE(R.raw.shelf_move), SHELF_STOP(R.raw.shelf_stop), WINDOW(R.raw.window), WINDOW_CLOSE(R.raw.window_close), GEAR(R.raw.gear),
     LAMP_ON(R.raw.lamp_on), LAMP_OFF(R.raw.lamp_off), COVER(R.raw.cover), ASH(R.raw.ash), TICK(R.raw.tick),
     CROW(R.raw.crow), WINGS(R.raw.wings),
 }

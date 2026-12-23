@@ -68,7 +68,7 @@
     <string name="busy_restore">Restoring the backup…</string>
     <string name="err_corrupt">“%1$s” is damaged and can’t be opened.</string>
     <string name="err_protected">“%1$s” is protected by a password or lock and can’t be opened.</string>
-    <string name="err_unsupported">“%1$s” is not a PDF or EPUB book.</string>
+    <string name="err_unsupported">“%1$s” is not one of the supported kinds: PDF, EPUB, CBZ and TXT.</string>
     <string name="err_unreadable">“%1$s” couldn’t be read.</string>
     <string name="err_move">“%1$s” couldn’t be moved. The original is unchanged in its place.</string>
     <string name="err_space">There isn’t enough space for “%1$s”. The original is unchanged in its place.</string>
@@ -116,7 +116,7 @@
         <item quantity="one">%d book will leave the library and its file will go back to where it was. Reading places will be forgotten.</item>
         <item quantity="other">All %d books will leave the library and their files will go back to where they were. Reading places will be forgotten.</item>
     </plurals>
-    <string name="empty_yes">Return them all</string>
+    <string name="empty_yes">Return all</string>
     <string name="plaque_title">The library’s name</string>
     <string name="plaque_hint">Write a name for the plaque</string>
     <string name="guide">Instructions</string>
@@ -125,7 +125,7 @@
     <string name="guide_book">A book on the shelf</string>
     <string name="guide_book_text">Press to bring it closer, then press again to open it. Press outside it to put it back. Press and hold to change its name or cover, or to delete it and return its file to its place.</string>
     <string name="guide_shelf">The shelves</string>
-    <string name="guide_shelf_text">Swipe a shelf left or right to see its other books. Each shelf moves on its own.</string>
+    <string name="guide_shelf_text">Put your finger on the middle of a shelf, where the books are, and drag it left or right to see its other books. Don’t start from the edge of the screen. Each shelf moves on its own.</string>
     <string name="guide_notebook">The open notebook</string>
     <string name="guide_notebook_text">Press it to continue the last book you were reading.</string>
     <string name="guide_lamp">The lamp</string>
@@ -139,7 +139,10 @@
     <string name="guide_statue">The statue</string>
     <string name="guide_statue_text">Press it for the settings: text size, language, sounds and backup.</string>
     <string name="guide_reading">While reading</string>
-    <string name="guide_reading_text">Swipe to turn the page. Press the middle of the page for the bar, where you can go back, change the text size or move through the book. In PDF books, press twice or pinch to zoom.</string>
+    <string name="guide_reading_text">Swipe to turn the page. Press the middle of the page for the bar, where you can go back, move through the book, or change the text size in EPUB and TXT books. In PDF and CBZ books, press twice or pinch to zoom. For CBZ, the arrow in the bar changes the side the pages start from.</string>
     <string name="guide_crow">Every five minutes</string>
     <string name="guide_crow_text">A crow rests on the window for a while, and flies off if you open it. The lamp flickers now and then, as old electricity did.</string>
+    <string name="version">Version %1$s</string>
+    <string name="turns_from_right">Pages start from the right. Press to start from the left</string>
+    <string name="turns_from_left">Pages start from the left. Press to start from the right</string>
 </resources>

@@ -115,6 +115,10 @@ import com.hanisul.librarium.reader.pageColor
 import com.hanisul.librarium.ui.Amiri
 import com.hanisul.librarium.ui.WoodDark
 import java.util.Locale
+import kotlin.math.floor
+import kotlin.math.hypot
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.unit.IntOffset
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
@@ -163,15 +167,20 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
     val slides = remember { List(SHELVES) { Animatable(pages[it].toFloat()) } }
     val jolts = remember { List(SHELVES) { Animatable(0f) } }
     val moves = remember { arrayOfNulls<Job>(SHELVES) }
-    fun turn(shelf: Int, target: Int) {
-        val to = target.coerceIn(0, last(shelf))
-        pages[shelf] = to
+    // The parts of a shelf go round: past the last comes the first again, so a pull either way brings more books.
+    // [slides] and [homes] count on without end meanwhile, and return to the plain number when the shelf rests.
+    val homes = remember { pages.toIntArray() }
+    fun moveTo(shelf: Int, to: Int) {
+        homes[shelf] = to
+        pages[shelf] = to.mod(last(shelf) + 1)
         moves[shelf]?.cancel()
         moves[shelf] = scope.launch {
             val slide = slides[shelf]
             val way = abs(slide.value - to)
-            if (way < .002f) { slide.snapTo(to.toFloat()); return@launch }
-            slide.animateTo(to.toFloat(), shelfSettle)
+            if (way >= .002f) slide.animateTo(to.toFloat(), shelfSettle)
+            homes[shelf] = pages[shelf]
+            slide.snapTo(pages[shelf].toFloat())
+            if (way < .002f) return@launch
             // Home against its frame: a knock, and the books rock once or twice.
             val force = (way * 1.6f).coerceIn(.12f, 1f)
             sounds.play(Sound.SHELF_STOP, force)
@@ -180,7 +189,13 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
             jolts[shelf].animateTo(0f, tween(700, easing = LinearEasing))
         }
     }
-    LaunchedEffect(books.size) { for (s in 0 until SHELVES) if (pages[s] > last(s)) turn(s, last(s)) }
+    /** Brings part [target] by the shorter way. */
+    fun turn(shelf: Int, target: Int) {
+        val parts = last(shelf) + 1
+        val ahead = (target.coerceIn(0, parts - 1) - homes[shelf]).mod(parts)
+        moveTo(shelf, homes[shelf] + if (ahead * 2 > parts) ahead - parts else ahead)
+    }
+    LaunchedEffect(books.size) { for (s in 0 until SHELVES) if (pages[s] > last(s) || homes[s] !in 0..last(s)) { slides[s].stop(); slides[s].snapTo(pages[s].toFloat()); homes[s] = pages[s]; moveTo(s, minOf(pages[s], last(s))) } }
     // Wood rubs on wood for exactly as long as a shelf travels, louder the faster it goes.
     val travelling by remember { derivedStateOf { slides.any { it.isRunning } } }
     LaunchedEffect(travelling) {
@@ -199,7 +214,7 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
 
     val textures = remember(bookWidth) { mutableStateMapOf<String, ImageBitmap>() }
     fun texture(book: Book) = "${book.id}|${book.cover}|${book.title}"
-    fun away(index: Int) = abs(pageOf(index) - pages[shelfOf(index)])
+    fun away(index: Int) = shelfOf(index).let { s -> (pageOf(index) - pages[s]).mod(last(s) + 1).let { minOf(it, last(s) + 1 - it) } }
     LaunchedEffect(books, pages.toList(), bookWidth) {
         val near = books.withIndex().filter { away(it.index) <= 1 }.sortedBy { away(it.index) }.map { it.value }
         val keep = near.map(::texture).toSet()
@@ -323,6 +338,7 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
     val keepOpen = sheet.fromWindow || (sheet as? Sheet.Busy)?.text == R.string.busy_reading
     var windowPressed by remember { mutableStateOf(false) }
     LaunchedEffect(keepOpen, windowPressed) {
+        if (!keepOpen && !windowPressed && windowOpen.value > .2f && alive) sounds.play(Sound.WINDOW_CLOSE)
         windowOpen.animateTo(if (keepOpen || windowPressed) 1f else 0f, tween(620, easing = FastOutSlowInEasing))
     }
     val gear = remember { Animatable(0f) }
@@ -433,9 +449,12 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
                     val lean = (-slide.velocity * 2.4f).coerceIn(-5f, 5f) + 2.6f * jolt * jolt * sin(jolt * 19f)
                     val shiver = if (slide.isRunning) .9f * sin(at * 150f) * (abs(slide.velocity)).coerceAtMost(1f) else 0f
                     clipRect(g.bookcase.left, base - 325f, g.bookcase.right, base + 4f) {
-                        for (p in 0 until pagesOn(shelf, books.size)) {
-                            val shift = -(p - at) * g.PAGE_STEP
-                            if (at % 1f != 0f && p < pagesOn(shelf, books.size) - 1 && abs(shift - g.PAGE_STEP / 2) < g.PAGE_STEP) drawPost(g.shelves[shelf].centers[1] + shift - g.PAGE_STEP / 2, base - 300f, base)
+                        val parts = pagesOn(shelf, books.size)
+                        val first = floor(at).toInt()
+                        for (v in if (parts == 1) 0..0 else first..first + 1) {
+                            val p = v.mod(parts)
+                            val shift = -(v - at) * g.PAGE_STEP
+                            if (parts > 1 && v == first && at != v.toFloat()) drawPost(g.shelves[shelf].centers[1] + shift - g.PAGE_STEP / 2, base - 300f, base)
                             if (abs(shift) >= g.PAGE_STEP) continue
                             for (i in p * PER_PAGE + shelf * PER_SHELF until minOf(p * PER_PAGE + (shelf + 1) * PER_SHELF, books.size)) {
                                 val book = books[i]
@@ -502,28 +521,29 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
             var pull by remember { mutableFloatStateOf(0f) }
             val drag = rememberDraggableState { delta ->
                 pull += delta / step
-                val page = pages[shelf]
-                // Past either end the shelf resists.
-                val free = pull.coerceIn(-page.toFloat(), (last(shelf) - page).toFloat())
+                // A shelf with nothing more to show resists.
+                val free = if (last(shelf) == 0) 0f else pull.coerceIn(-1f, 1f)
                 val over = pull - free
-                val target = page + free.coerceIn(-1f, 1f) + over / (1 + 5 * abs(over)) * .3f
+                val target = homes[shelf] + free + over / (1 + 5 * abs(over)) * .3f
                 // Follows the finger with a little lag, as something heavy would.
                 moves[shelf]?.cancel()
                 moves[shelf] = scope.launch { slides[shelf].animateTo(target, spring(dampingRatio = 1f, stiffness = 420f)) }
             }
             Modifier.draggable(
                 drag, Orientation.Horizontal,
-                onDragStarted = { pull = slides[shelf].value - pages[shelf]; model.highlighted = null },
+                onDragStarted = { pull = slides[shelf].value - homes[shelf]; model.highlighted = null },
                 onDragStopped = { velocity ->
                     val v = velocity / step
-                    val page = pages[shelf]
-                    val target = when {
-                        v > .9f && pull > .02f || pull > .22f && v > -.4f -> page + 1
-                        v < -.9f && pull < -.02f || pull < -.22f && v < .4f -> page - 1
-                        else -> page
+                    val by = when {
+                        v > .9f && pull > .02f || pull > .22f && v > -.4f -> 1
+                        v < -.9f && pull < -.02f || pull < -.22f && v < .4f -> -1
+                        else -> 0
                     }
-                    if (target !in 0..last(shelf)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    turn(shelf, target)
+                    if (last(shelf) > 0) moveTo(shelf, homes[shelf] + by)
+                    else {
+                        if (by != 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        moveTo(shelf, 0)
+                    }
                 },
             )
         }
@@ -535,8 +555,8 @@ private fun Room(model: AppModel, books: List<Book>, loaded: Boolean, settings: 
                     .semantics {
                         contentDescription = name
                         customActions = listOfNotNull(
-                            if (page < last(shelf)) CustomAccessibilityAction(next) { turn(shelf, page + 1); true } else null,
-                            if (page > 0) CustomAccessibilityAction(prev) { turn(shelf, page - 1); true } else null,
+                            if (last(shelf) > 0) CustomAccessibilityAction(next) { moveTo(shelf, homes[shelf] + 1); true } else null,
+                            if (last(shelf) > 0) CustomAccessibilityAction(prev) { moveTo(shelf, homes[shelf] - 1); true } else null,
                         )
                     }
                     .then(sliding[shelf]),
@@ -651,6 +671,34 @@ private fun DrawScope.drawWindow(pictures: RoomPictures, sky: Sky, glass: Path, 
 
 private val leafPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
 
+private const val DARK_STEP = 10
+
+/**
+ * How dark each spot is with the lamp out, as opacity. Light spreads from the window, and a shaft of it (the sun's or
+ * the moon's) falls on the shelves, so the books and their names can still be read.
+ */
+private val darkness: ImageBitmap by lazy {
+    val g = RoomGeometry
+    val w = ((g.WIDTH + 800) / DARK_STEP).roundToInt()
+    val h = ((g.HEIGHT + 800) / DARK_STEP).roundToInt()
+    fun ramp(x: Float, vararg at: Pair<Float, Float>): Float {
+        if (x <= at[0].first) return at[0].second
+        for (i in 1 until at.size) if (x < at[i].first) return lerp(at[i - 1].second, at[i].second, (x - at[i - 1].first) / (at[i].first - at[i - 1].first))
+        return at.last().second
+    }
+    fun soft(a: Float, b: Float, x: Float) = ((x - a) / (b - a)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+    val pixels = IntArray(w * h) {
+        val x = (it % w + .5f) * DARK_STEP - 400
+        val y = (it / w + .5f) * DARK_STEP - 400
+        val away = hypot(x - 187f, y - 320f) / 1150f
+        val dark = ramp(away, 0f to .12f, .10f to .16f, .3f to .5f, 1f to .72f)
+        val lean = (y - 1280f) * .05f
+        val shaft = soft(215f, 400f, x - lean) * (1 - soft(770f, 960f, x - lean)) * soft(560f, 760f, y) * (1 - soft(1880f, 2060f, y))
+        ((dark * (1 - .64f * shaft)) * 255).roundToInt() shl 24
+    }
+    android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 /** Lamp out: the room sinks into the dark except for the light around the window, which is stronger by day. */
 private fun DrawScope.drawNight(n: Float, sky: Sky) {
     if (n <= 0f) return
@@ -658,9 +706,10 @@ private fun DrawScope.drawNight(n: Float, sky: Sky) {
     val window = Offset(187f, 320f)
     val depth = .84f + .16f * sky.night
     fun dark(a: Float) = lerp(Color(0xFF070302), Color(0xFF04050B), sky.night).copy(alpha = a * n * depth)
-    val whole = Offset(-400f, -400f)
-    val size = Size(g.WIDTH + 800f, g.HEIGHT + 800f)
-    drawRect(Brush.radialGradient(0f to dark(.12f), .10f to dark(.16f), .3f to dark(.5f), 1f to dark(.72f), center = window, radius = 1150f), whole, size)
+    drawImage(
+        darkness, dstOffset = IntOffset(-400, -400), dstSize = IntSize(darkness.width * DARK_STEP, darkness.height * DARK_STEP),
+        alpha = n * depth, colorFilter = ColorFilter.tint(dark(1f).copy(alpha = 1f)), filterQuality = FilterQuality.Low,
+    )
     // The bulb and shade no longer shine.
     val shade = Offset(g.BULB_X, g.BULB_Y - 10f)
     drawRect(Brush.radialGradient(0f to dark(.72f), .45f to dark(.5f), 1f to dark(0f), center = shade, radius = 230f), Offset(shade.x - 230f, shade.y - 230f), Size(460f, 460f))
@@ -762,7 +811,10 @@ private fun WatchOverlay(model: AppModel, pictures: RoomPictures, fit: RoomFit, 
         val cx = lerp(fit.x(at.centerX()), fit.width / 2, open)
         val cy = lerp(fit.y(at.centerY()), fit.height * .45f, open)
         translate(cx - at.width() * s / 2, cy - at.height() * s / 2) {
-            drawImage(pictures.watch.image, dstSize = IntSize((at.width() * s).roundToInt(), (at.height() * s).roundToInt()), filterQuality = FilterQuality.High)
+            // The painted watch gives way to the drawn one before its coarse outline can be seen.
+            val painted = 1 - ((open - .3f) / .2f).coerceIn(0f, 1f)
+            if (painted > 0f) drawImage(pictures.watch.image, dstSize = IntSize((at.width() * s).roundToInt(), (at.height() * s).roundToInt()), alpha = painted, filterQuality = FilterQuality.High)
+            drawImage(pictures.watchClose, dstSize = IntSize((at.width() * s).roundToInt(), (at.height() * s).roundToInt()), alpha = (open / .3f).coerceIn(0f, 1f), filterQuality = FilterQuality.Medium)
             val d = RectF(g.watchDial).apply { offset(-at.left, -at.top) }
             val dial = androidx.compose.ui.geometry.Rect(d.left * s, d.top * s, d.right * s, d.bottom * s)
             val a = ((open - .25f) / .75f).coerceIn(0f, 1f)

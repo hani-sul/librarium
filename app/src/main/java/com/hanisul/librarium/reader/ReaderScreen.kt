@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -67,6 +68,8 @@ import com.hanisul.librarium.MainActivity
 import com.hanisul.librarium.R
 import com.hanisul.librarium.data.Book
 import com.hanisul.librarium.data.BookFault
+import com.hanisul.librarium.data.FROM_LEFT
+import com.hanisul.librarium.data.FROM_RIGHT
 import com.hanisul.librarium.data.Fault
 import com.hanisul.librarium.data.Format
 import com.hanisul.librarium.data.Settings
@@ -105,7 +108,9 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
             val opened: AutoCloseable = withContext(Dispatchers.IO) {
                 when (book.format) {
                     Format.PDF -> PdfPages(files.openPdf(file, book.title))
-                    Format.EPUB -> files.openEpub(file, book.title).let { p -> EpubBook(p) }
+                    Format.CBZ -> ComicPages(files.openComic(file, book.title))
+                    Format.EPUB -> files.openEpub(file, book.title).let { p -> EpubBook(p, readsRtl(p, book)) }
+                    Format.TXT -> files.openText(file, book.title, book.title).let { (p, dressed) -> EpubBook(p, readsRtl(p, book), dressed) }
                 }
             }
             value = book to opened
@@ -129,7 +134,12 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
     val toggleText = stringResource(R.string.toggle_bar)
     Box(Modifier.fillMaxSize().background(page)) {
         content?.let { (book, opened) ->
-            val rtl = readsRtl(book, opened)
+            var turning by remember(book.id) { mutableStateOf(book.language) }
+            val rtl = when (opened) {
+                is EpubBook -> opened.rtl
+                is ComicPages -> turning != FROM_LEFT
+                else -> isRtl(book.title)
+            }
             // The strip with the camera and the clock stays blank, so text is never under them nor jumps when the bars come and go.
             val clear = if (opened is EpubBook) WindowInsets.displayCutout.union(WindowInsets.statusBarsIgnoringVisibility) else WindowInsets.displayCutout
             Box(
@@ -137,8 +147,8 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
                     .semantics { onClick(toggleText) { bar = !bar; true } },
             ) {
                 when (opened) {
-                    is PdfPages -> PdfReader(opened, book, rtl, settings.night, settings.fontScale, place, { model.savePosition(id, it) }) { bar = !bar }
-                    is EpubBook -> EpubReader(opened, book, rtl, settings, place, { model.savePosition(id, it) }, { model.closeReader() }) { bar = !bar }
+                    is Pages -> PageReader(opened, book, rtl, settings.night, place, { model.savePosition(id, it) }) { bar = !bar }
+                    is EpubBook -> EpubReader(opened, book, settings, place, { model.savePosition(id, it) }, { model.closeReader() }) { bar = !bar }
                 }
             }
             val direction = LocalLayoutDirection.current
@@ -146,24 +156,16 @@ fun ReaderScreen(model: AppModel, id: String, settings: Settings) {
                 bar, Modifier.align(Alignment.BottomCenter),
                 enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
             ) {
-                Bar(place, rtl, direction, settings, model)
+                val turn = { turning = if (rtl) FROM_LEFT else FROM_RIGHT; model.setTurning(id, turning!!); Unit }
+                Bar(place, rtl, direction, settings, model, sizes = book.format.flows, onTurning = turn.takeIf { opened is ComicPages })
             }
         }
     }
 }
 
-private fun readsRtl(book: Book, opened: AutoCloseable): Boolean {
-    val language = book.language?.substringBefore('-')?.lowercase()
-    return when {
-        opened is PdfPages -> isRtl(book.title)
-        language.isNullOrEmpty() || language == "und" -> isRtl(book.title)
-        else -> language in setOf("ar", "ara", "fa", "fas", "per", "ur", "urd", "he", "heb", "ps", "ckb", "ug", "yi", "sd", "dv")
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Bar(place: Place, rtl: Boolean, direction: LayoutDirection, settings: Settings, model: AppModel) {
+private fun Bar(place: Place, rtl: Boolean, direction: LayoutDirection, settings: Settings, model: AppModel, sizes: Boolean, onTurning: (() -> Unit)?) {
     var sizing by remember { mutableStateOf(false) }
     val ink = inkColor(settings.night)
     val back = if (settings.night) Color(0xFF2C1F15) else Color(0xFFE6D3AC)
@@ -171,7 +173,7 @@ private fun Bar(place: Place, rtl: Boolean, direction: LayoutDirection, settings
         Modifier.fillMaxWidth().background(back).clickable(enabled = false) {}.navigationBarsPadding().padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (sizing) FontSizeControl(settings.fontScale) { s -> model.update { it.copy(fontScale = s) } }
+        if (sizing) FontSizeControl(settings.fontScale, ink = ink) { s -> model.update { it.copy(fontScale = s) } }
         Row(Modifier.fillMaxWidth().height(60.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             val backText = stringResource(R.string.back)
             Canvas(Modifier.size(48.dp).clickable(role = Role.Button) { model.closeReader() }.semantics { contentDescription = backText }.padding(15.dp)) {
@@ -184,10 +186,25 @@ private fun Bar(place: Place, rtl: Boolean, direction: LayoutDirection, settings
                     drawLine(ink, a, b, 2.dp.toPx(), StrokeCap.Round)
             }
             val sizeText = stringResource(R.string.font_size)
-            Box(
+            if (sizes) Box(
                 Modifier.size(48.dp).clickable(role = Role.Button) { sizing = !sizing }.semantics { contentDescription = sizeText },
                 contentAlignment = Alignment.Center,
             ) { Words(if (direction == LayoutDirection.Rtl) "أأ" else "Aa", size = 23.sp, bold = true, color = ink) }
+            // Nothing inside a comic tells for certain which side it starts from.
+            if (onTurning != null) {
+                val turningText = stringResource(if (rtl) R.string.turns_from_right else R.string.turns_from_left)
+                Canvas(Modifier.size(48.dp).clickable(role = Role.Button, onClick = onTurning).semantics { contentDescription = turningText }.padding(11.dp)) {
+                    // An open page with an arrow towards the pages still to come.
+                    val pen = 2.dp.toPx()
+                    val y = size.height * .5f
+                    val from = if (rtl) size.width * .86f else size.width * .14f
+                    val to = size.width - from
+                    val back = (from - to) * .3f
+                    drawRect(ink.copy(alpha = .55f), Offset(0f, size.height * .08f), Size(size.width, size.height * .84f), style = Stroke(pen * .75f))
+                    drawLine(ink, Offset(from, y), Offset(to, y), pen, StrokeCap.Round)
+                    for (s in listOf(-1, 1)) drawLine(ink, Offset(to, y), Offset(to + back, y + s * size.height * .18f), pen, StrokeCap.Round)
+                }
+            }
             var dragging by remember { mutableStateOf<Float?>(null) }
             val progressText = stringResource(R.string.progress)
             CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -215,7 +232,7 @@ private fun Bar(place: Place, rtl: Boolean, direction: LayoutDirection, settings
     }
 }
 
-/** Hides the system bars while reading and keeps the screen on. */
+/** Hides the navigation bar too while reading, and keeps the screen on. */
 @Composable
 private fun ReadingWindow(barShown: Boolean, night: Boolean) {
     val view = LocalView.current
@@ -226,7 +243,7 @@ private fun ReadingWindow(barShown: Boolean, night: Boolean) {
         control.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         onDispose {
             view.keepScreenOn = false
-            control.show(WindowInsetsCompat.Type.systemBars())
+            control.show(WindowInsetsCompat.Type.navigationBars())
             control.isAppearanceLightStatusBars = false
             control.isAppearanceLightNavigationBars = false
         }
@@ -234,7 +251,7 @@ private fun ReadingWindow(barShown: Boolean, night: Boolean) {
     LaunchedEffect(barShown, night) {
         control.isAppearanceLightStatusBars = !night
         control.isAppearanceLightNavigationBars = !night
-        if (barShown) control.show(WindowInsetsCompat.Type.systemBars()) else control.hide(WindowInsetsCompat.Type.systemBars())
+        if (barShown) control.show(WindowInsetsCompat.Type.navigationBars()) else control.hide(WindowInsetsCompat.Type.navigationBars())
     }
 }
 

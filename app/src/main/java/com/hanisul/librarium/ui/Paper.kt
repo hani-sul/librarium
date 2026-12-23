@@ -160,9 +160,9 @@ fun PaperSheet(modifier: Modifier = Modifier, seed: Int = 1, content: @Composabl
 @Composable
 fun Words(
     text: String, modifier: Modifier = Modifier, size: TextUnit = 20.sp, bold: Boolean = false, color: Color = Ink,
-    align: TextAlign = TextAlign.Center, maxLines: Int = Int.MAX_VALUE,
+    align: TextAlign = TextAlign.Center, maxLines: Int = Int.MAX_VALUE, line: androidx.compose.ui.text.style.TextDecoration? = null,
 ) = Text(
-    text, modifier, color = color, fontSize = size, lineHeight = size * 1.55f, fontFamily = Amiri, maxLines = maxLines,
+    text, modifier, color = color, fontSize = size, lineHeight = size * 1.55f, fontFamily = Amiri, maxLines = maxLines, textDecoration = line,
     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
     fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = align, style = TextStyle(textDirection = TextDirection.Content),
 )
@@ -196,6 +196,16 @@ fun Choice(text: String, modifier: Modifier = Modifier, chosen: Boolean = false,
     contentAlignment = Alignment.Center,
 ) { Words(text, size = 22.sp, bold = chosen, color = color) }
 
+/** Pressed like a button, but only ink on the paper. */
+@Composable
+fun InkButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, description: String? = null, size: TextUnit = 20.sp, onClick: () -> Unit) = Box(
+    modifier.defaultMinSize(minWidth = 56.dp, minHeight = 48.dp).clip(RoundedCornerShape(4.dp))
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+        .padding(horizontal = 14.dp, vertical = 4.dp),
+    contentAlignment = Alignment.Center,
+) { Words(text, size = size, color = if (enabled) Ink else Ink.copy(alpha = .35f)) }
+
 /** Brass plate button. */
 @Composable
 fun BrassButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
@@ -208,7 +218,7 @@ fun BrassButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = 
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(horizontal = 18.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
-    ) { Words(text, size = 19.sp, bold = true, color = if (enabled) Color(0xFF2E1A08) else Color(0x882E1A08)) }
+    ) { Words(text, size = 19.sp, bold = true, maxLines = 1, color = if (enabled) Color(0xFF2E1A08) else Color(0x882E1A08)) }
 }
 
 /** Ruled line to write on. */

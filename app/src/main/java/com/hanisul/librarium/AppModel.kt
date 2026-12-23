@@ -122,6 +122,7 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
             _settings.value = app.prefs.settings.first().also { app.sounds.enabled = it.sounds }
             withContext(Dispatchers.IO + NonCancellable) {
                 app.fileLock.withLock {
+                    if (reading.value == null) runCatching { app.files.clearReading() }
                     runCatching { app.files.clearIncoming() }
                     runCatching { app.vault.recover() }
                     runCatching { shelveStrays() }
@@ -213,6 +214,7 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
             val title = when (format) {
                 Format.PDF -> com.hanisul.librarium.data.PdfTitle.read(file)
                 Format.EPUB -> runCatching { app.files.openEpub(file, file.name).let { p -> p.metadata.title.also { p.close() } } }.getOrNull()
+                Format.CBZ, Format.TXT -> null
             } ?: file.nameWithoutExtension.take(8)
             val name = title.replace('/', '_').take(80) + ".${format.ext}"
             val all = dao.books()
@@ -229,6 +231,7 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
     // --- Book menu ---
 
     fun rename(id: String, title: String) = viewModelScope.launch { if (title.isNotBlank()) dao.rename(id, title.trim()) }
+    fun setTurning(id: String, side: String) = viewModelScope.launch { dao.setLanguage(id, side) }
     fun recolor(id: String, cover: Int) = viewModelScope.launch { dao.setCover(id, cover) }
 
     fun delete(book: Book) {
@@ -238,7 +241,7 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
             val note = try {
                 val result = withContext(Dispatchers.IO) { app.fileLock.withLock { app.vault.remove(book) } }
                 book.originalUri?.let(app.files::releaseUri)
-                if (book.format == Format.EPUB) forgetWebData()
+                if (book.format.flows) forgetWebData()
                 went(result, book)
             } catch (e: Exception) {
                 Note.Text(R.string.err_return, book.title)

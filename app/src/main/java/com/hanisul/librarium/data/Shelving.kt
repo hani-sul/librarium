@@ -59,3 +59,15 @@ fun isRtl(text: String): Boolean {
     }
     return false
 }
+
+/** How many letters are written from the right, and how many from the left. */
+fun letters(text: String): Pair<Int, Int> {
+    var right = 0
+    var left = 0
+    for (c in text) when (Character.getDirectionality(c)) {
+        Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> right++
+        Character.DIRECTIONALITY_LEFT_TO_RIGHT -> left++
+        else -> Unit
+    }
+    return right to left
+}
