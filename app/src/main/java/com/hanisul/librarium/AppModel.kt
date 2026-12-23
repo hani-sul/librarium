@@ -9,6 +9,7 @@ import android.webkit.WebView
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,9 @@ import com.hanisul.librarium.data.Prefs
 import com.hanisul.librarium.data.Returned
 import com.hanisul.librarium.data.Settings
 import com.hanisul.librarium.data.Sort
+import com.hanisul.librarium.data.Updates
+import com.hanisul.librarium.data.Release
+import com.hanisul.librarium.data.BadUpdate
 import com.hanisul.librarium.data.Vault
 import com.hanisul.librarium.data.pickCover
 import com.hanisul.librarium.data.sortedFor
@@ -44,6 +48,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,6 +65,7 @@ class App : Application() {
     val files by lazy { Files(this) }
     val art by lazy { BookArt(this) }
     val sounds by lazy { SoundBox(this) }
+    val updates by lazy { Updates(this) }
     val vault by lazy {
         Vault(File(filesDir, "books"), db.dao, files::downloads, files::uriExists, { path ->
             MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
@@ -86,6 +93,10 @@ sealed interface Sheet {
     data object EmptyShelves : Sheet
     data object Plaque : Sheet
     data object Guide : Sheet
+    data class Update(val release: Release) : Sheet
+    /** Android wants the reader's leave before an app may install its update. */
+    data class MayInstall(val release: Release) : Sheet
+    data object Downloading : Sheet
     data class Busy(@param:StringRes val text: Int) : Sheet
     data class Message(val notes: List<Note>) : Sheet
 }
@@ -124,6 +135,7 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
                 app.fileLock.withLock {
                     if (reading.value == null) runCatching { app.files.clearReading() }
                     runCatching { app.files.clearIncoming() }
+                    runCatching { app.updates.tidy() }
                     runCatching { app.vault.recover() }
                     runCatching { shelveStrays() }
                 }
@@ -138,6 +150,69 @@ class AppModel(application: Application, private val saved: SavedStateHandle) : 
         app.sounds.enabled = next.sounds
         app.scope.launch { app.prefs.save(next) }
     }
+
+    // --- Updates ---
+
+    /** Found by the daily look; shown as soon as nothing else is on screen. */
+    var offered by mutableStateOf<Release?>(null)
+        private set
+    /** 0..1 of the update file. */
+    var progress by mutableFloatStateOf(0f)
+        private set
+    private var looking: Job? = null
+    private var updating: Job? = null
+    private fun day() = LocalDate.now().toEpochDay()
+
+    /** Once a day, when the app is opened. Without a connection it says nothing and tries again next time. */
+    fun lookDaily() {
+        if (looking?.isActive == true || updating?.isActive == true || offered != null || sheet is Sheet.Update) return
+        looking = viewModelScope.launch {
+            if (app.prefs.updateDay() == day()) return@launch
+            val found = try { app.updates.latest() } catch (_: IOException) { return@launch }
+            if (found == null) app.prefs.setUpdateDay(day()) else offered = found
+        }
+    }
+
+    fun showOffered() {
+        sheet = Sheet.Update(offered ?: return)
+        offered = null
+        viewModelScope.launch { app.prefs.setUpdateDay(day()) }
+    }
+
+    fun lookNow() {
+        looking?.cancel()
+        sheet = Sheet.Busy(R.string.busy_checking)
+        viewModelScope.launch {
+            sheet = try {
+                val found = app.updates.latest()
+                offered = null
+                if (found != null) Sheet.Update(found) else { app.prefs.setUpdateDay(day()); Sheet.Message(listOf(Note.Text(R.string.update_none, app.updates.version))) }
+            } catch (_: IOException) { Sheet.Message(listOf(Note.Text(R.string.update_offline))) }
+        }
+    }
+
+    fun later() {
+        sheet = null
+        viewModelScope.launch { app.prefs.setUpdateDay(day()) }
+    }
+
+    fun getUpdate(release: Release) {
+        if (!app.updates.mayInstall()) { sheet = Sheet.MayInstall(release); return }
+        progress = 0f
+        sheet = Sheet.Downloading
+        updating = viewModelScope.launch {
+            try {
+                val file = app.updates.download(release) { progress = it }
+                sheet = Sheet.Busy(R.string.busy_installing)
+                if (!app.updates.install(file) { sheet = null }) sheet = Sheet.Message(listOf(Note.Text(R.string.err_update_install)))
+                else if (sheet is Sheet.Busy) sheet = null
+            } catch (e: CancellationException) { throw e
+            } catch (_: BadUpdate) { sheet = Sheet.Message(listOf(Note.Text(R.string.err_update_broken)))
+            } catch (_: IOException) { sheet = Sheet.Message(listOf(Note.Text(R.string.err_update_download))) }
+        }
+    }
+
+    fun stopUpdate() { updating?.cancel(); sheet = null }
 
     fun refreshDay() { today.value = LocalDate.now().toEpochDay() }
 

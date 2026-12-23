@@ -10,6 +10,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -129,7 +130,10 @@ const val READER_TAG = "epub"
 private class SturdyClient(private val inner: WebViewClient, private val onGone: () -> Unit) : WebViewClient() {
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { onGone(); return true }
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = inner.shouldOverrideUrlLoading(view, request)
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = inner.shouldInterceptRequest(view, request)
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+        // The app may go online for its updates, but a book never may: what is not in the book does not exist.
+        inner.shouldInterceptRequest(view, request)
+            ?: if (request.url.scheme?.startsWith("http") == true) WebResourceResponse("text/plain", "utf-8", 404, "Not in the book", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null
     override fun shouldOverrideKeyEvent(view: WebView, event: KeyEvent) = inner.shouldOverrideKeyEvent(view, event)
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = inner.onPageStarted(view, url, favicon)
     override fun onPageFinished(view: WebView, url: String?) = inner.onPageFinished(view, url)
@@ -186,6 +190,7 @@ private fun EpubPages(
                 if (f === fragment) return
                 // Several pages share one process, so the news arrives once per page; act on the first only.
                 for (web in v.webViews()) {
+                    web.settings.blockNetworkLoads = true
                     web.webViewClient = SturdyClient(web.webViewClient) { if (!gone) { gone = true; web.post { onGone() } } }
                 }
             }

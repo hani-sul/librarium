@@ -151,7 +151,7 @@
     <string name="guide_plaque">اللوح النحاسي</string>
     <string name="guide_plaque_text">اضغط عليه مطولًا لتنقش اسم مكتبتك. واترك الاسم فارغًا لمسحه.</string>
     <string name="guide_statue">التمثال</string>
-    <string name="guide_statue_text">اضغطه للإعدادات: حجم الخط واللغة والأصوات والنسخة الاحتياطية.</string>
+    <string name="guide_statue_text">اضغطه للإعدادات: حجم الخط واللغة والأصوات والنسخة الاحتياطية وتحديث التطبيق.</string>
     <string name="guide_reading">أثناء القراءة</string>
     <string name="guide_reading_text">اسحب لتقليب الصفحة. واضغط وسط الصفحة ليظهر الشريط، ومنه ترجع أو تتنقل في الكتاب أو تغيّر حجم الخط في كتب EPUB وTXT. وفي كتب PDF وCBZ اضغط مرتين أو باعد بإصبعين للتكبير. وفي شريط CBZ زر السهم لتغيير جهة بداية الصفحات.</string>
     <string name="guide_crow">كل خمس دقائق</string>
@@ -159,4 +159,19 @@
     <string name="version">الإصدار %1$s</string>
     <string name="turns_from_right">الصفحات تبدأ من اليمين. اضغط لتبدأ من اليسار</string>
     <string name="turns_from_left">الصفحات تبدأ من اليسار. اضغط لتبدأ من اليمين</string>
+    <string name="update">التحديثات</string>
+    <string name="busy_checking">نبحث عن إصدار جديد…</string>
+    <string name="busy_installing">نجهّز التثبيت…</string>
+    <string name="update_none">لديك أحدث إصدار (%1$s).</string>
+    <string name="update_offline">تعذر الوصول إلى صفحة الإصدارات. تأكد من اتصال الإنترنت ثم حاول مرة أخرى.</string>
+    <string name="update_title">إصدار جديد: %1$s</string>
+    <string name="update_safe">كتبك ومواضع قراءتك تبقى كما هي.</string>
+    <string name="update_now">تحديث</string>
+    <string name="update_later">لاحقًا</string>
+    <string name="install_title">السماح بالتحديث</string>
+    <string name="install_why">يطلب أندرويد إذنك مرة واحدة ليثبّت Librarium تحديثاته. فعّل الخيار في الصفحة التالية ثم ارجع إلى هنا.</string>
+    <string name="downloading">ننزّل التحديث… %1$d٪</string>
+    <string name="err_update_download">لم يكتمل تنزيل التحديث. تأكد من اتصال الإنترنت ثم حاول مرة أخرى.</string>
+    <string name="err_update_broken">ملف التحديث غير سليم، فحُذف ولم يُثبّت شيء.</string>
+    <string name="err_update_install">لم يكتمل تثبيت التحديث، وبقي إصدارك الحالي كما هو.</string>
 </resources>

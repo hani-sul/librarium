@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
@@ -79,13 +80,15 @@ import com.hanisul.librarium.data.Book
 import com.hanisul.librarium.data.Settings
 import com.hanisul.librarium.data.Sort
 import com.hanisul.librarium.data.matching
+import com.hanisul.librarium.data.Release
+import com.hanisul.librarium.data.Updates
 import com.hanisul.librarium.fromWindow
 import com.hanisul.librarium.room.coverImages
 import com.hanisul.librarium.room.coverNames
 import java.io.File
 
 /** Actions that need the activity. */
-class Doors(val pick: () -> Unit, val askAccess: (thenPick: Boolean) -> Unit, val saveBackup: () -> Unit, val restoreBackup: () -> Unit, val language: (String) -> Unit, val link: (String) -> Unit)
+class Doors(val pick: () -> Unit, val askAccess: (thenPick: Boolean) -> Unit, val saveBackup: () -> Unit, val restoreBackup: () -> Unit, val language: (String) -> Unit, val allowInstall: () -> Unit, val link: (String) -> Unit)
 
 const val KOFI = "https://ko-fi.com/hanisul/5"
 const val SIGNATURE = "https://x.com/hany_sul"
@@ -110,7 +113,8 @@ fun SheetHost(model: AppModel, books: List<Book>, settings: Settings, doors: Doo
     val sheet = shown ?: return
     val close: () -> Unit = {
         when (sheet) {
-            is Sheet.Busy -> Unit
+            is Sheet.Busy, Sheet.Downloading -> Unit
+            is Sheet.Update -> model.later()
             is Sheet.Naming -> model.cancelNaming(sheet.drafts)
             else -> model.sheet = null
         }
@@ -125,7 +129,7 @@ fun SheetHost(model: AppModel, books: List<Book>, settings: Settings, doors: Doo
     // Beside the sheet, not around it: a pressable parent would swallow the sheet's own elements for screen readers.
     Box(
         Modifier.fillMaxSize()
-            .clickable(remember { MutableInteractionSource() }, null, enabled = current != null && sheet !is Sheet.Busy, onClickLabel = closeText, onClick = close)
+            .clickable(remember { MutableInteractionSource() }, null, enabled = current != null && sheet !is Sheet.Busy && sheet != Sheet.Downloading, onClickLabel = closeText, onClick = close)
             .semantics { contentDescription = closeText },
     )
     Box(
@@ -159,6 +163,16 @@ fun SheetHost(model: AppModel, books: List<Book>, settings: Settings, doors: Doo
                 Sheet.EmptyShelves -> EmptySheet(model, books.size, close)
                 Sheet.Plaque -> PlaqueSheet(model, settings, close)
                 Sheet.Guide -> GuideSheet { model.sheet = Sheet.Settings }
+                is Sheet.Update -> UpdateSheet(model, sheet.release)
+                is Sheet.MayInstall -> {
+                    Heading(stringResource(R.string.install_title))
+                    Words(stringResource(R.string.install_why), Modifier.padding(vertical = 8.dp), size = 18.sp)
+                    Buttons(stringResource(R.string.permission_allow), doors.allowInstall, close)
+                }
+                Sheet.Downloading -> {
+                    Words(stringResource(R.string.downloading, (model.progress * 100).toInt()), Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, 22.sp)
+                    BrassButton(stringResource(R.string.cancel), onClick = model::stopUpdate)
+                }
                 Sheet.Watch -> Unit
             }
         }
@@ -260,7 +274,10 @@ private fun SettingsSheet(model: AppModel, settings: Settings, doors: Doors) {
         InkButton(stringResource(R.string.backup_restore), onClick = doors.restoreBackup)
     }
     Flourish()
-    Choice(stringResource(R.string.guide)) { model.sheet = Sheet.Guide }
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        InkButton(stringResource(R.string.guide), size = 22.sp) { model.sheet = Sheet.Guide }
+        InkButton(stringResource(R.string.update), size = 22.sp, onClick = model::lookNow)
+    }
     Flourish()
     BrassButton(stringResource(R.string.support), Modifier.padding(top = 4.dp)) { doors.link(KOFI) }
     Row(
@@ -382,6 +399,16 @@ private fun GuideSheet(back: () -> Unit) {
 }
 
 @Composable
+private fun UpdateSheet(model: AppModel, release: Release) {
+    Heading(stringResource(R.string.update_title, release.version))
+    val arabic = Language.shown(LocalContext.current) == "ar"
+    for (line in remember(release, arabic) { Updates.notesFor(release.notes, arabic) })
+        Words("•  $line", Modifier.fillMaxWidth().padding(vertical = 2.dp), size = 18.sp, align = TextAlign.Start)
+    Words(stringResource(R.string.update_safe), Modifier.padding(vertical = 8.dp), size = 16.sp, color = FadedInk)
+    Buttons(stringResource(R.string.update_now), { model.getUpdate(release) }, model::later, no = stringResource(R.string.update_later))
+}
+
+@Composable
 private fun MessageSheet(notes: List<Note>, close: () -> Unit) {
     Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) {
         notes.forEachIndexed { i, note ->
@@ -402,8 +429,8 @@ private fun MessageSheet(notes: List<Note>, close: () -> Unit) {
 /** Side by side; with very large letters the second goes below the first rather than breaking its word. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Buttons(yes: String, onYes: () -> Unit, onNo: () -> Unit, enabled: Boolean = true) =
+private fun Buttons(yes: String, onYes: () -> Unit, onNo: () -> Unit, enabled: Boolean = true, no: String = stringResource(R.string.cancel)) =
     FlowRow(Modifier.padding(top = 6.dp), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(10.dp)) {
         BrassButton(yes, enabled = enabled, onClick = onYes)
-        BrassButton(stringResource(R.string.cancel), onClick = onNo)
+        BrassButton(no, onClick = onNo)
     }

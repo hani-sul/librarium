@@ -29,6 +29,8 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "ar-ldrtl-w411dp-h905dp-560dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RoomTest {
+    companion object { init { com.hanisul.librarium.data.Updates.source = null } }
+
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val app get() = rule.activity.application as App
 
@@ -190,6 +192,30 @@ class RoomTest {
         shot("en_cigar")
         rule.runOnUiThread { model().sheet = Sheet.Settings }
         shot("en_settings")
+        rule.onNodeWithText("Updates").performClick()
+        settle()
+        rule.onNodeWithText("You have the latest version", substring = true).assertExists()
+        rule.runOnUiThread { model().sheet = Sheet.Update(news) }
+        shot("en_update")
+        rule.onNodeWithText("Later").performClick()
+        settle()
+        org.junit.Assert.assertNull(model().sheet)
+    }
+
+    private val news = com.hanisul.librarium.data.Release("9.0", "### العربية\n- رفوف أوسع للكتب.\n- إصلاح مشكلة في فتح بعض الكتب.\n### English\n- Wider shelves.\n- Some books that would not open now do.", "https://example.com/a.apk", 9, null)
+
+    @Test fun update() {
+        shelve(4)
+        rule.runOnUiThread { model().sheet = Sheet.Update(news) }
+        shot("update")
+        // Android has not yet been asked to let the app install.
+        rule.onNodeWithText("تحديث").performClick()
+        shot("may_install")
+        rule.runOnUiThread { model().sheet = Sheet.Downloading }
+        shot("downloading")
+        rule.onNodeWithText("إلغاء").performClick()
+        settle()
+        org.junit.Assert.assertNull(model().sheet)
     }
 
     @Test fun plaqueCigarAndGuide() {

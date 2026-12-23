@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.core.longPreferencesKey
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 enum class Sort { RECENT, ADDED, NAME }
@@ -40,6 +42,12 @@ class Prefs(private val context: Context) {
             plaque = p[plaque].orEmpty(),
         )
     }
+
+    private val updateDay = longPreferencesKey("updateDay")
+
+    /** The day whose look for a new version is done with. */
+    suspend fun updateDay(): Long = context.store.data.first()[updateDay] ?: 0
+    suspend fun setUpdateDay(day: Long) { context.store.edit { it[updateDay] = day } }
 
     suspend fun save(s: Settings) {
         context.store.edit {

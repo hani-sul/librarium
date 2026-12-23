@@ -1,0 +1,102 @@
+# The publish button: Actions > Publish a release > Run workflow.
+# Builds the version named in app/build.gradle.kts, signs it with the owner's key and puts it in Releases,
+# where the app looks for its updates. The notes are that version's part of CHANGELOG.md.
+name: Publish a release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # SHA-256 of the certificate of the one key every release is signed with. It is public: every APK carries it.
+      CERTIFICATE: 88ef4a3ef9c4c3f94fab8fb9a0f110d66801aa6a8cf2ab602f702f0a26dba706
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Choose the branch main, then run again. اختر الفرع main ثم أعد التشغيل."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Version and notes
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*versionName = "\([0-9.]*\)".*/\1/p' app/build.gradle.kts)
+          code=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
+          if [ -z "$version" ] || [ -z "$code" ]; then echo "::error::No version found in app/build.gradle.kts"; exit 1; fi
+          python3 tools/notes.py "$version" > "$RUNNER_TEMP/notes.md"
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -qxF "v$version" <<< "$tags"; then
+            echo "::error::Version $version is already published. Raise the version first. الإصدار $version منشور من قبل، ارفع رقم الإصدار أولًا."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PROPERTIES" ]; then
+            echo "::error::Add the secrets KEYSTORE_BASE64 and KEYSTORE_PROPERTIES first. أضف السرّين KEYSTORE_BASE64 و KEYSTORE_PROPERTIES أولًا."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > librarium-release.jks
+          printf '%s\n' "$KEYSTORE_PROPERTIES" | tr -d '\r' > keystore.properties
+          password=$(sed -n 's/^storePassword=//p' keystore.properties)
+          alias=$(sed -n 's/^keyAlias=//p' keystore.properties)
+          found=$(STOREPASS="$password" keytool -list -v -keystore librarium-release.jks -storepass:env STOREPASS -alias "$alias" 2>/dev/null | sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f' || true)
+          if [ "$found" != "$CERTIFICATE" ]; then
+            echo "::error::The secrets do not hold the key of the earlier releases, or were not copied whole. السرّان لا يطابقان مفتاح الإصدارات السابقة أو لم يُنسخا كاملين."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Build
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Check the app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          cp app/build/outputs/apk/release/app-release.apk Librarium.apk
+          "${tools}apksigner" verify --print-certs Librarium.apk | grep -qF "certificate SHA-256 digest: $CERTIFICATE" || { echo "::error::Signed with another key"; exit 1; }
+          "${tools}aapt2" dump badging Librarium.apk > badging.txt
+          grep -qF "name='com.hanisul.librarium' versionCode='$CODE' versionName='$VERSION'" badging.txt || { echo "::error::Not the expected version"; exit 1; }
+          sha256sum Librarium.apk
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "v$VERSION" Librarium.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Librarium $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest
+
+      - name: Remove the key
+        if: always()
+        run: rm -f librarium-release.jks keystore.properties

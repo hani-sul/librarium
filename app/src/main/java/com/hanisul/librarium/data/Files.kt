@@ -21,7 +21,12 @@ import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.isRestricted
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
-import org.readium.r2.shared.util.http.DefaultHttpClient
+import org.readium.r2.shared.util.DebugError
+import org.readium.r2.shared.util.Try
+import org.readium.r2.shared.util.http.HttpClient
+import org.readium.r2.shared.util.http.HttpError
+import org.readium.r2.shared.util.http.HttpRequest
+import org.readium.r2.shared.util.http.HttpStreamResponse
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.epub.EpubParser
 import java.io.File
@@ -31,6 +36,11 @@ import java.util.UUID
 enum class Fault { CORRUPT, PROTECTED, UNSUPPORTED, UNREADABLE }
 
 class BookFault(val fault: Fault, val name: String, cause: Throwable? = null) : Exception("$fault: $name", cause)
+
+/** Books are read from the phone only. */
+private object NoHttp : HttpClient {
+    override suspend fun stream(request: HttpRequest): Try<HttpStreamResponse, HttpError> = Try.failure(HttpError.Unreachable(DebugError("offline")))
+}
 
 /** Everything that deals with files as Android hands them to us. */
 class Files(private val context: Context) {
@@ -144,7 +154,7 @@ class Files(private val context: Context) {
     }
 
     suspend fun openEpub(file: File, name: String): Publication {
-        val retriever = AssetRetriever(resolver, DefaultHttpClient())
+        val retriever = AssetRetriever(resolver, NoHttp)
         val asset = retriever.retrieve(file).getOrElse { throw BookFault(Fault.CORRUPT, name) }
         val book = PublicationOpener(EpubParser()).open(asset, allowUserInteraction = false)
             .getOrElse { asset.close(); throw BookFault(Fault.CORRUPT, name) }

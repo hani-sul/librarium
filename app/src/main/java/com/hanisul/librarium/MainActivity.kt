@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
+import android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
 import android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -26,6 +27,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
@@ -38,6 +40,7 @@ import com.hanisul.librarium.reader.ReaderScreen
 import com.hanisul.librarium.room.RoomScreen
 import com.hanisul.librarium.ui.Doors
 import com.hanisul.librarium.ui.SheetHost
+import kotlinx.coroutines.delay
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 
 class MainActivity : FragmentActivity() {
@@ -48,6 +51,10 @@ class MainActivity : FragmentActivity() {
     private val picker = registerForActivityResult(OpenMultipleDocuments()) { model.picked(it) }
     private val access = registerForActivityResult(StartActivityForResult()) { accessAnswered() }
     private val oldAccess = registerForActivityResult(RequestMultiplePermissions()) { accessAnswered() }
+    private val installAccess = registerForActivityResult(StartActivityForResult()) {
+        // Some Android versions close the app when this is allowed: then the release has to be asked for again.
+        if (model.app.updates.mayInstall()) (model.sheet as? Sheet.MayInstall)?.let { model.getUpdate(it.release) } ?: model.lookNow()
+    }
     private val backupTo = registerForActivityResult(CreateDocument("application/zip")) { model.saveBackup(it) }
     private val backupFrom = registerForActivityResult(OpenDocument()) { model.restoreBackup(it) }
 
@@ -75,12 +82,15 @@ class MainActivity : FragmentActivity() {
             saveBackup = { if (model.books.value.isNullOrEmpty()) model.sheet = Sheet.Message(listOf(Note.Text(R.string.backup_empty))) else backupTo.launch("Librarium.zip") },
             restoreBackup = { backupFrom.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
             language = { Language.choose(this, it) },
+            allowInstall = { installAccess.launch(Intent(ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) },
             link = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } },
         )
         setContent {
             val books by model.books.collectAsStateWithLifecycle()
             val settings by model.settings.collectAsStateWithLifecycle()
             val reading by model.reading.collectAsStateWithLifecycle()
+            val free = reading == null && model.sheet == null && model.ready && books != null
+            LaunchedEffect(model.offered, free) { if (model.offered != null && free) { delay(1500); model.showOffered() } }
             Box(Modifier.fillMaxSize()) {
                 RoomScreen(model, books.orEmpty(), books != null, settings, covered = reading != null)
                 if (reading == null) SheetHost(model, books.orEmpty(), settings, doors)
@@ -90,6 +100,11 @@ class MainActivity : FragmentActivity() {
                 ) { id -> if (id != null) ReaderScreen(model, id, settings) else Box(Modifier) }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.lookDaily()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
