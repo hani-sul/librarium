@@ -10,6 +10,7 @@ An Android book reader (PDF, EPUB, CBZ, TXT) whose home screen is a Victorian li
 - **Arabic and English together:** every string in `res/values` and `res/values-ar`, every layout in both directions.
 - The app's name shows under its icon only, never in the room.
 - Do only what the owner asks; when a request conflicts with something here, say so.
+- **Commits carry the owner's name only.** Before the first commit: `git config user.name "404 Not Found"` and `git config user.email "141285108+hani-sul@users.noreply.github.com"` (GitHub's hidden address, never the real one). No `Co-Authored-By`, session link or any other mention of an agent in commit messages. Leave older commits as they are; never rewrite history.
 - **After every change, update `CHANGELOG.md`, and this file if it is no longer true.**
 
 ## Where things are
