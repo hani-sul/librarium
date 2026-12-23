@@ -8,8 +8,6 @@
 
 ▶ [الفيديو مع الأصوات · The film, with its sounds](docs/media/librarium.mp4)
 
-[**تنزيل · Download**](https://github.com/hani-sul/librarium/releases/latest/download/Librarium.apk) — Android 8 +
-
 </div>
 
 <div dir="rtl">
@@ -35,8 +33,8 @@
 
 ### التثبيت
 
-1. افتح هذه الصفحة من جوالك واضغط [**تنزيل**](https://github.com/hani-sul/librarium/releases/latest/download/Librarium.apk).
-2. افتح الملف `Librarium.apk` بعد تنزيله.
+1. افتح قسم **Releases** في هذه الصفحة من جوالك (أندرويد 8 أو أحدث)، ونزّل الملف `Librarium.apk` من آخر إصدار.
+2. افتح الملف بعد تنزيله.
 3. إذا طلب أندرويد السماح بالتثبيت من المتصفح، فاسمح ثم ارجع واضغط «تثبيت».
 
 الإصدارات التالية تصلك من داخل التطبيق: **التمثال ← التحديثات**. التحديث لا يغيّر كتبك ولا مواضع قراءتك.
@@ -66,8 +64,8 @@ No accounts, no advertising, no tracking, and reading works offline. The app goe
 
 ### Installing
 
-1. Open this page on your phone and press [**Download**](https://github.com/hani-sul/librarium/releases/latest/download/Librarium.apk).
-2. Open `Librarium.apk` once it is downloaded.
+1. On your phone (Android 8 or later), open **Releases** on this page and download `Librarium.apk` from the latest one.
+2. Open the file once it is downloaded.
 3. If Android asks you to allow installing from the browser, allow it, go back and press "Install".
 
 Later versions reach you inside the app: **the bust → Updates**. An update changes neither your books nor your places in them.
